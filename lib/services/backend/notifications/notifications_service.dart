@@ -485,6 +485,7 @@ class NotificationsService extends GetxService {
           return;
         }
 
+        await _showWindowForChat();
         if (ChatManager().activeChat?.chat.guid != guid && Get.context != null) {
           ns.pushAndRemoveUntil(
             Get.context!,
@@ -492,8 +493,6 @@ class NotificationsService extends GetxService {
             (route) => route.isFirst,
           );
         }
-
-        await windowManager.show();
       };
 
       toast.onClickAction = (index) async {
@@ -581,6 +580,7 @@ class NotificationsService extends GetxService {
           return;
         }
 
+        await _showWindowForChat();
         if (ChatManager().activeChat?.chat.guid != guid && Get.context != null) {
           ns.pushAndRemoveUntil(
             Get.context!,
@@ -588,8 +588,6 @@ class NotificationsService extends GetxService {
             (route) => route.isFirst,
           );
         }
-
-        await windowManager.show();
 
         if (await File(path).exists()) {
           await File(path).delete();
@@ -1312,5 +1310,13 @@ class NotificationsService extends GetxService {
       notifications.remove(chatGuid);
       notificationCounts[chatGuid] = 0;
     });
+  }
+
+  /// Show the window and let it lay out before opening a chat. While it's hidden in the tray the app
+  /// isn't in two-pane mode, so a chat opened then becomes a full-window page over the chat list.
+  Future<void> _showWindowForChat() async {
+    await windowManager.show();
+    await windowManager.focus();
+    await WidgetsBinding.instance.endOfFrame;
   }
 }

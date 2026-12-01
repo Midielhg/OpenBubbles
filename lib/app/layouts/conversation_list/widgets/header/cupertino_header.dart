@@ -237,6 +237,28 @@ class _MacListHeaderDelegate extends SliverPersistentHeaderDelegate {
                 clipBehavior: Clip.antiAlias,
                 child: OverflowMenu(),
               ),
+              // the compose button normally sits in the conversation toolbar, which only exists in
+              // two-pane mode; a narrow (single-pane) window would otherwise have no way to start a chat
+              if (!ns.isTabletMode(context))
+                Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => controller.openNewChatCreator(context),
+                    child: Tooltip(
+                      message: "New Message",
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          CupertinoIcons.square_pencil,
+                          size: 19,
+                          color: context.theme.colorScheme.properOnSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
           ),

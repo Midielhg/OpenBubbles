@@ -44,6 +44,11 @@ class NavigatorService extends GetxService {
     return context.width;
   }
 
+  /// Whether [context] sits in the chat list's right-hand pane (as opposed to a full-window route
+  /// pushed on the root navigator, which covers the chat list and needs its own way back).
+  bool inRightPane(BuildContext context) =>
+      Navigator.maybeOf(context)?.widget.key?.toString().contains("Getx nested key: 2") ?? false;
+
   double ratio(BuildContext context) => (_widthChatListLeft ?? context.width) / context.width;
   
   bool isAvatarOnly(BuildContext context) => (kIsDesktop || kIsWeb) && isTabletMode(context) && (_widthChatListLeft ?? context.width) < 300;

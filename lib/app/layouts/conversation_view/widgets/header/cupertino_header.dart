@@ -101,8 +101,10 @@ class CupertinoHeader extends StatelessWidget implements PreferredSizeWidget {
                         right: 20,
                         top: (MediaQuery.of(context).viewPadding.top - 2).clamp(0, double.infinity)),
                     child: Stack(alignment: Alignment.center, children: [
-                      if (kIsDesktop && ss.settings.tabletMode.value && ns.isTabletMode(context))
-                        // two-pane desktop: the left slot holds the compose button instead of "back"
+                      if (kIsDesktop && ss.settings.tabletMode.value && ns.isTabletMode(context) && ns.inRightPane(context))
+                        // two-pane desktop: the left slot holds the compose button instead of "back".
+                        // A chat opened full-window (e.g. from a notification while the window was
+                        // hidden) covers the chat list, so it keeps "back" below.
                         Padding(
                           // top 34 keeps the toolbar row below the Windows caption buttons; the sidebar's
                           // toolbar row uses the same line (centre at 52px)
