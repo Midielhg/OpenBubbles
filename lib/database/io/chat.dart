@@ -13,6 +13,7 @@ import 'package:bluebubbles/services/rustpush/rustpush_service.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/ui/chat/chat_merger.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/services/backend/verification_codes.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -1139,7 +1140,9 @@ class Chat {
   /// Return whether or not the notification should be muted
   bool shouldMuteNotification(Message? message) {
     /// Filter unknown senders & sender doesn't have a contact, then don't notify
-    if (ss.settings.filterUnknownSenders.value && isUnknownSender) {
+    // a verification code always notifies, like iOS (the chat's latest message may not be this one yet)
+    if (ss.settings.filterUnknownSenders.value && isUnknownSender &&
+        (message == null || VerificationCodes.codeInMessage(message) == null)) {
       return true;
 
       /// Check if global text detection is on and notify accordingly

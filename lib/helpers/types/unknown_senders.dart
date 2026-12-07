@@ -1,4 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/verification_codes.dart';
 import 'package:bluebubbles/services/rustpush/rustpush_service.dart';
 import 'package:bluebubbles/src/rust/api/api.dart' as api;
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -44,9 +45,12 @@ class MyAddresses {
 extension UnknownSender on Chat {
   /// Nobody in the chat besides the user is in their contacts, like iOS' "Unknown Senders". The
   /// user's own number or contact card (an MMS or a group with a stranger, say) doesn't count.
+  ///
+  /// Like iOS, a verification code isn't filtered: a chat whose latest text has a code stays in the
+  /// main list (and notifies) even when the sender is unknown, so the code can be read.
   bool get isUnknownSender {
     try {
-      return _isUnknownSender();
+      return _isUnknownSender() && VerificationCodes.codeInMessage(latestMessage) == null;
     } catch (e, s) {
       // used on the path of every incoming message (notification muting): never let it break that
       Logger.warn("Couldn't tell whether ${guid} is from an unknown sender", error: e, trace: s);
