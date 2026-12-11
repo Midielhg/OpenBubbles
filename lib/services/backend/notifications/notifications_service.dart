@@ -747,7 +747,37 @@ class NotificationsService extends GetxService {
     }
   }
 
+  /// Whether this build can make Apple's sign-in verification codes. That needs Apple's code
+  /// generator (ClearADI, closed source, only in official builds); this build's remote anisette
+  /// provider answers "Missing Libraries". Checked once.
+  bool? _canMakeAppleCodes;
+
+  Future<bool> canMakeAppleCodes() async {
+    if (_canMakeAppleCodes != null) return _canMakeAppleCodes!;
+    try {
+      await api.get2FaCode(anisette: pushService.state!.anisette);
+      _canMakeAppleCodes = true;
+    } catch (e) {
+      // only a missing generator is final; a network hiccup shouldn't hide real prompts
+      if (e.toString().contains("Missing Libraries")) {
+        _canMakeAppleCodes = false;
+      } else {
+        Logger.warn("Couldn't test Apple code generation: $e");
+        return true;
+      }
+    }
+    return _canMakeAppleCodes!;
+  }
+
   Future<void> notifySignInRequest(api.IdmsRequestedSignIn message) async {
+    // Allowing only works when OpenBubbles can show the code; without the generator every "Allow"
+    // ended in "No Code Available". Leave the request to the user's iPhone or Mac, which get the
+    // same prompt and show the code, instead of asking here.
+    if (!await canMakeAppleCodes()) {
+      Logger.info("Apple Account sign-in request ignored: this build can't make the verification code "
+          "(approve it on an iPhone or Mac)");
+      return;
+    }
     var title = message.aps.alert.title.replaceAll("Apple ID", "Apple Account");
     var subtitle = message.aps.alert.body.replaceAll("Apple ID", "Apple Account");
     try {
