@@ -17,6 +17,7 @@ import 'package:bluebubbles/main.dart';
 import 'package:bluebubbles/src/rust/api/api.dart' as api;
 import 'package:bluebubbles/src/rust/lib.dart' as lib;
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/crypto_utils.dart';
@@ -4394,12 +4395,55 @@ class RustPushService extends GetxService {
     }
   }
 
-  Future<bool> reauthForKeychain() async {
+  /// iCloud refused a request because its sign-in tokens are gone: Apple wants the account verified
+  /// with 2FA again (for example after this PC's anisette identity was re-created, which makes it
+  /// look like a new device). Nothing recovers this silently.
+  bool isICloudSignInLost(Object error) => error.toString().contains("Token missing");
+
+  bool _recoveringSignIn = false;
+
+  /// Ask the user to verify their Apple Account (password, then the code from a trusted device) so
+  /// iCloud writes work again. Returns whether it worked.
+  Future<bool> recoverICloudSignIn() async {
+    if (_recoveringSignIn) return false;
+    _recoveringSignIn = true;
+    try {
+      if (kIsDesktop) {
+        if (await windowManager.isMinimized()) await windowManager.restore();
+        await windowManager.show();
+        await windowManager.focus();
+      }
+      final ok = await reauthForKeychain(
+        reason: "iCloud stopped accepting changes from this PC, so passwords can't be saved. "
+            "Enter the password for ${ss.settings.iCloudAccount.value}, then the code shown on your iPhone, iPad or Mac.",
+      );
+      if (!ok) showSnackbar("iCloud", "Couldn't verify your Apple Account; passwords still can't be saved.");
+      return ok;
+    } catch (e, s) {
+      Logger.error("Couldn't verify the Apple Account", error: e, trace: s);
+      showSnackbar("iCloud", "Couldn't verify your Apple Account: $e");
+      return false;
+    } finally {
+      _recoveringSignIn = false;
+    }
+  }
+
+  /// Run an iCloud write; if it fails because the sign-in is lost, verify the account once and retry.
+  Future<T> withICloudSignIn<T>(Future<T> Function() write) async {
+    try {
+      return await write();
+    } catch (e) {
+      if (!isICloudSignInLost(e) || !await recoverICloudSignIn()) rethrow;
+      return await write();
+    }
+  }
+
+  Future<bool> reauthForKeychain({String? reason}) async {
     final state = pushService.state!;
     final account = state.icloudServices!.account;
     final password = await _promptKeychainText(
       title: "Verify your Apple Account",
-      message: "iCloud Keychain needs a recent sign-in. Enter the password for ${ss.settings.iCloudAccount.value}, then approve the code on one of your trusted Apple devices.",
+      message: reason ?? "iCloud Keychain needs a recent sign-in. Enter the password for ${ss.settings.iCloudAccount.value}, then approve the code on one of your trusted Apple devices.",
       hint: "Password",
       obscure: true,
       action: "Continue",

@@ -316,7 +316,8 @@ class BrowserPasswords {
         final username = message["username"]?.toString().trim() ?? "";
         final password = message["password"]?.toString() ?? "";
         if (host == null || password.isEmpty) throw _BridgeError("not_found");
-        await _save(host, username, password);
+        // if iCloud's sign-in is lost, the app asks to verify the account and then saves
+        await pushService.withICloudSignIn(() => _save(host, username, password));
         return {"saved": true};
       case "open":
         // "Open Passwords" in the extension's popup

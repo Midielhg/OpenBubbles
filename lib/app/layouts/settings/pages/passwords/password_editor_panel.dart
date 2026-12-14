@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:bluebubbles/services/rustpush/rustpush_service.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/password_models.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/recently_deleted_store.dart';
 import 'package:bluebubbles/app/layouts/setup/pages/sync/qr_code_scanner.dart';
@@ -439,7 +440,7 @@ class _PasswordEditorPanelState extends OptimizedState<PasswordEditorPanel> {
     return null;
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool retried = false}) async {
     final error = _validate();
     if (error != null) {
       showSnackbar("Error", error);
@@ -528,6 +529,11 @@ class _PasswordEditorPanelState extends OptimizedState<PasswordEditorPanel> {
         Navigator.of(context).pop(true);
       }
     } catch (error, stack) {
+      // iCloud sign-in lost (Apple wants 2FA again): verify the account, then save once more
+      if (!retried && pushService.isICloudSignInLost(error) && await pushService.recoverICloudSignIn()) {
+        await _save(retried: true);
+        return;
+      }
       Logger.error("Failed to save password", error: error, trace: stack);
       final message = error is StateError
           ? error.message.toString()
