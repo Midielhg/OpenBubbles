@@ -6,11 +6,13 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:local_notifier/local_notifier.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:universal_io/io.dart';
+import 'package:window_manager/window_manager.dart';
 
 /// A release on GitHub newer than the running app.
 class AppUpdate {
@@ -149,7 +151,70 @@ class AppUpdater {
       actions: [LocalNotificationAction(text: "Update now"), LocalNotificationAction(text: "Later")],
     );
     _toast!.onClickAction = (i) => i == 0 ? install(update) : snooze(update);
+    // clicking the toast's text (not a button) opens the app's own prompt
+    _toast!.onClick = () async {
+      await windowManager.show();
+      await windowManager.focus();
+      _showPrompt(update);
+    };
     _toast!.show();
+    _promptWhenSeen(update);
+  }
+
+  // The toast's buttons only reach the app while the toast is on screen: from the notification
+  // center Windows can't hand "Update now" back to the running app (local_notifier registers no
+  // activator), so the click did nothing and the same toast came back every day. The app's own
+  // prompt, shown when its window is next in front, always works.
+  static String? _promptedVersion;
+  static bool _promptOpen = false;
+  static _FocusListener? _focusListener;
+
+  static Future<void> _promptWhenSeen(AppUpdate update) async {
+    try {
+      if (await windowManager.isVisible() && await windowManager.isFocused()) {
+        _showPrompt(update);
+      } else if (_focusListener == null) {
+        _focusListener = _FocusListener(() {
+          final pending = available.value;
+          if (pending != null && ss.prefs.getString(_kSnoozed) != pending.version) _showPrompt(pending);
+        });
+        windowManager.addListener(_focusListener!);
+      }
+    } catch (e) {
+      Logger.warn("Couldn't schedule the update prompt: $e");
+    }
+  }
+
+  static void _showPrompt(AppUpdate update) {
+    final context = Get.context;
+    if (_promptOpen || _promptedVersion == update.version || context == null || progress.value != null) return;
+    _promptedVersion = update.version;
+    _promptOpen = true;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: context.theme.colorScheme.properSurface,
+        title: Text("OpenBubbles update available", style: context.theme.textTheme.titleLarge),
+        content: Text("Version ${update.version} is ready to install. OpenBubbles closes while it updates and opens again when it's done.",
+            style: context.theme.textTheme.bodyLarge),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              snooze(update);
+            },
+            child: Text("Later", style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              install(update);
+            },
+            child: Text("Update now", style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+          ),
+        ],
+      ),
+    ).whenComplete(() => _promptOpen = false);
   }
 
   /// "Later": don't notify again for this version (the Settings banner stays).
@@ -180,4 +245,13 @@ class AppUpdater {
       showSnackbar("Update failed", "$e. You can download it from GitHub Releases instead.");
     }
   }
+}
+
+class _FocusListener with WindowListener {
+  _FocusListener(this.onFocus);
+
+  final void Function() onFocus;
+
+  @override
+  void onWindowFocus() => onFocus();
 }
