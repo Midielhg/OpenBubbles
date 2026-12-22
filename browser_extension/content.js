@@ -16,6 +16,7 @@
   let shadow = null;
   let list = null;
   let suppressUntil = 0;
+  let suppressOnly = null; // when set, only this box is kept from reopening the menu until then
   const dismissed = new WeakSet();
 
   // ---------- field detection ----------
@@ -484,7 +485,7 @@
   function fillGenerated(fields) {
     if (!fields || !fields.generated) return;
     closeMenu();
-    suppressUntil = Date.now() + 1500;
+    suppress();
     const targets = passwordInputs(scopeOf(fields.password)).filter((p) =>
       p === fields.password || (usable(p) && !isCurrentPassword(p)));
     for (const p of targets) setValue(p, fields.generated);
@@ -513,7 +514,7 @@
   function fillCode(fields, code) {
     if (!fields || !code) return;
     closeMenu();
-    suppressUntil = Date.now() + 1500;
+    suppress();
     if (fields.boxes && fields.boxes.length >= code.length) {
       [...code].forEach((digit, i) => setValue(fields.boxes[i], digit));
       fields.boxes[Math.min(code.length, fields.boxes.length) - 1].focus();
@@ -608,11 +609,30 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // filling focuses the boxes; don't let that open the menu again
+  function suppress(only = null) {
+    suppressUntil = Date.now() + 1500;
+    suppressOnly = only;
+  }
+
   function applyFill(fields, result) {
     const { username, password } = result || {};
-    suppressUntil = Date.now() + 1500;
+    // on a user-name-only step the password box that comes next should still offer its login
+    suppress(fields.password ? null : fields.username);
+    const scope = fields.password && scopeOf(fields.password);
     if (fields.username && fields.username.isConnected && username) setValue(fields.username, username);
-    if (fields.password && fields.password.isConnected && password) setValue(fields.password, password);
+    if (!fields.password || !password) return;
+    if (fields.password.isConnected) setValue(fields.password, password);
+    // some sites replace or clear the password box when the user name changes: fill the box that's
+    // there now, if there's exactly one empty one
+    setTimeout(() => {
+      if (fields.password.isConnected && fields.password.value) return;
+      const root = scope && scope.isConnected ? scope : document;
+      const empty = passwordInputs(root).filter((p) => usable(p) && !isNewPassword(p) && !p.value);
+      if (empty.length !== 1) return;
+      suppress();
+      setValue(empty[0], password);
+    }, 120);
   }
 
   async function fillFromApp(fields, credentialId) {
@@ -705,24 +725,50 @@
     } catch (_) {}
   }
 
+  // The login box that got focus during the current mouse press. Pressing a label drawn over a box
+  // focuses the box, but the click then lands on the label: that isn't a click elsewhere.
+  let pressing = false;
+  let pressFocused = null;
+
   function onFocus(e) {
     if (orphaned()) return;
     notePasswords();
     const el = e.composedPath ? e.composedPath()[0] : e.target;
-    if (Date.now() < suppressUntil) return;
+    const clicked = e.type === "click" && e.isTrusted;
+    if (clicked) {
+      // the user is asking for it, even right after a fill
+      suppressUntil = 0;
+      // clicking again in a box that already had focus also brings the menu back after Escape
+      if (pressFocused !== el) dismissed.delete(el);
+    }
+    const suppressed = Date.now() < suppressUntil && (!suppressOnly || suppressOnly === el);
+    if (suppressed) return;
     const fields = loginFieldsFor(el);
     noteField(el, fields);
     if (!fields) return closeMenu();
+    if (pressing) pressFocused = el;
     show(fields);
   }
 
+  // The menu can go away without the field knowing: the page's framework removes nodes it didn't
+  // make, or (for a field in a frame) the top page scrolled. A frame can't tell, so it says no.
+  function menuShowing() {
+    return IS_TOP && !!menu && !!host && host.isConnected;
+  }
+
   document.addEventListener("focusin", onFocus, true);
-  document.addEventListener("pointerdown", () => notePasswords(), true);
+  document.addEventListener("pointerdown", () => {
+    pressing = true;
+    pressFocused = null;
+    notePasswords();
+  }, true);
   document.addEventListener("click", (e) => {
     const el = e.composedPath ? e.composedPath()[0] : e.target;
+    pressing = false;
     if (host && el === host) return;
-    if (field && el === field.anchor) return;
+    if (field && el === field.anchor && (menuShowing() || pressFocused === el)) return;
     if (el instanceof HTMLInputElement && el === document.activeElement) return onFocus(e);
+    if (pressFocused && pressFocused === document.activeElement) return;
     closeMenu();
   }, true);
   document.addEventListener("focusout", () => {
