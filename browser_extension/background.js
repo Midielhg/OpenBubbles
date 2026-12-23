@@ -79,6 +79,17 @@ function request(type, params, timeoutMs) {
   });
 }
 
+// Right after OpenBubbles restarts (an update, say) the first try can still hit the old connection
+async function requestAgain(type, params, timeoutMs) {
+  try {
+    return await request(type, params, timeoutMs);
+  } catch (e) {
+    if (e.message !== "not_running") throw e;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return request(type, params, timeoutMs);
+  }
+}
+
 function reply(promise, sendResponse) {
   promise.then(
     (result) => sendResponse({ ok: true, result }),
@@ -97,6 +108,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "openApp" && sender.url?.startsWith(chrome.runtime.getURL(""))) {
     return reply(request("open", {}, 15000), sendResponse);
   }
+  if (msg.type === "tabLogins" && Number.isInteger(msg.tabId) && sender.url?.startsWith(chrome.runtime.getURL(""))) {
+    // the address of the tab, as the browser reports it
+    return reply(chrome.tabs.get(msg.tabId).then((tab) =>
+      /^https?:/i.test(tab.url || "") ? requestAgain("lookup", { url: tab.url }, 15000) : { accounts: [] }), sendResponse);
+  }
 
   // content scripts: use the frame address the browser reports
   const url = sender.url;
@@ -107,13 +123,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
   if (msg.type === "lookup") {
-    const lookup = request("lookup", { url }, 15000);
+    const lookup = requestAgain("lookup", { url }, 15000);
     noteLookup(sender.tab.id, url, lookup);
     return reply(lookup, sendResponse);
   }
   if (msg.type === "fill" && typeof msg.credentialId === "string") {
     // long timeout: OpenBubbles may be waiting on Windows Hello
-    return reply(request("fill", { url, credentialId: msg.credentialId }, 120000), sendResponse);
+    return reply(requestAgain("fill", { url, credentialId: msg.credentialId }, 120000), sendResponse);
   }
 
   // one-time codes: recent texted codes, and the page's site's authenticator codes
@@ -160,6 +176,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "passkeyCreate" && sender.frameId === 0) {
     return reply(passkeyCreate(url, msg), sendResponse);
+  }
+  if (msg.type === "chosen" && typeof msg.credentialId === "string" && typeof msg.username === "string") {
+    const chosen = { url, credentialId: msg.credentialId, username: msg.username, at: Date.now() };
+    return reply(chrome.storage.session.set({ [`chosen:${tabId}`]: chosen }), sendResponse);
+  }
+  if (msg.type === "chosenDone") {
+    return reply(chrome.storage.session.remove(`chosen:${tabId}`), sendResponse);
+  }
+  if (msg.type === "chosenBefore") {
+    return reply(chosenBefore(tabId, url), sendResponse);
   }
   if (msg.type === "rememberUsername" && typeof msg.username === "string") {
     return reply(rememberUsername(tabId, url, msg.username), sendResponse);
@@ -288,8 +314,8 @@ async function remoteChoose(tabId, nonce, credentialId) {
     await chrome.tabs.sendMessage(tabId, { type: "doFill", nonce, code }, { frameId: m.frameId });
     return null;
   }
-  const result = await request("fill", { url: m.url, credentialId }, 120000);
-  await chrome.tabs.sendMessage(tabId, { type: "doFill", nonce, ...result }, { frameId: m.frameId });
+  const result = await requestAgain("fill", { url: m.url, credentialId }, 120000);
+  await chrome.tabs.sendMessage(tabId, { type: "doFill", nonce, credentialId, ...result }, { frameId: m.frameId });
   return null;
 }
 
@@ -319,8 +345,25 @@ async function neverSites() {
 
 async function rememberUsername(tabId, url, username) {
   if (!username) return null;
+  // another account was typed in after one was picked: don't fill the picked one's password
+  const chosen = await sessionGet(`chosen:${tabId}`);
+  if (chosen && chosen.username.trim().toLowerCase() !== username.trim().toLowerCase()) {
+    await chrome.storage.session.remove(`chosen:${tabId}`);
+  }
   await chrome.storage.session.set({ [`user:${tabId}`]: { site: siteOf(url), username, at: Date.now() } });
   return null;
+}
+
+// The account picked on the user name page of a two-step sign-in, for the password page after it: same
+// tab, same site, within two minutes. OpenBubbles checks the site again before handing anything out.
+async function chosenBefore(tabId, url) {
+  const chosen = await sessionGet(`chosen:${tabId}`);
+  if (!chosen || Date.now() - chosen.at > 2 * 60 * 1000) return null;
+  const from = new URL(chosen.url), to = new URL(url);
+  const site = (u) => u.hostname.split(".").slice(-2).join(".");
+  if (from.hostname !== to.hostname && site(from) !== site(to)) return null;
+  if (from.protocol === "https:" && to.protocol !== "https:") return null;
+  return { credentialId: chosen.credentialId, username: chosen.username };
 }
 
 // the user name typed on the previous step of this site's sign-in, if recent
@@ -401,7 +444,7 @@ async function decide(tabId, id, decision, username) {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove([`save:${tabId}`, `user:${tabId}`]);
+  chrome.storage.session.remove([`save:${tabId}`, `user:${tabId}`, `chosen:${tabId}`]);
 });
 
 // ---------- keyboard shortcut ----------

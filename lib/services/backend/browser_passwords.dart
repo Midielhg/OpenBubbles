@@ -283,7 +283,7 @@ class BrowserPasswords {
             seen.add("${m.entry.acct.trim().toLowerCase()}\u0000${utf8.decode(m.entry.data, allowMalformed: true)}"));
         return {
           "accounts": matches
-              .take(8)
+              .take(50)
               .map((m) => {"id": m.id, "username": m.entry.acct, "site": _siteHost(m.entry.srvr)})
               .toList(),
         };
@@ -738,7 +738,7 @@ class BrowserPasswords {
     final secure = uri.scheme == "https" || host == "localhost";
     if (!secure || !(host == rpId || host.endsWith(".$rpId"))) throw _BridgeError("denied");
     if (rpId != "localhost" && _registrable(rpId) != _registrable(host)) throw _BridgeError("denied");
-    if (rpId.split(".").length < 2 || _twoPartSuffixes.contains(rpId)) throw _BridgeError("denied");
+    if (rpId.split(".").length < 2 || (rpId != host && isSharedSuffix(rpId))) throw _BridgeError("denied");
     return rpId;
   }
 
@@ -939,20 +939,8 @@ class BrowserPasswords {
 
   static String _stripWww(String host) => host.startsWith("www.") ? host.substring(4) : host;
 
-  static const _twoPartSuffixes = {
-    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br",
-    "com.mx", "com.ar", "com.co", "co.in", "co.za", "com.tr", "com.cn", "com.hk", "com.sg", "com.tw",
-  };
-
   /// The part of a host name a site owns (e.g. "accounts.google.com" -> "google.com").
-  static String _registrable(String host) {
-    if (InternetAddress.tryParse(host) != null) return host;
-    final parts = host.split(".");
-    if (parts.length <= 2) return host;
-    final lastTwo = parts.sublist(parts.length - 2).join(".");
-    if (_twoPartSuffixes.contains(lastTwo)) return parts.sublist(parts.length - 3).join(".");
-    return lastTwo;
-  }
+  static String _registrable(String host) => registrableDomainOf(host);
 }
 
 class _Match {

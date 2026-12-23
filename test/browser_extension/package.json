@@ -1,0 +1,6 @@
+{
+  "name": "passwords-extension-test",
+  "private": true,
+  "scripts": { "test": "node run.js" },
+  "dependencies": { "playwright-core": "1.49.1" }
+}

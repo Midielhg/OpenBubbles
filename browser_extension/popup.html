@@ -17,6 +17,14 @@
   .open { margin-top: 12px; width: 100%; border: 0; border-radius: 8px; padding: 8px; font: inherit; font-weight: 600;
     background: #0a84ff; color: #fff; cursor: pointer; }
   .open:hover { background: #0071e3; }
+  .logins { margin: 10px -8px 0; max-height: 260px; overflow-y: auto; }
+  .login { display: block; width: 100%; border: 0; border-radius: 8px; padding: 7px 8px; background: none; color: inherit;
+    font: inherit; text-align: left; cursor: pointer; }
+  .login:hover, .login:focus-visible { background: #0a84ff; color: #fff; outline: none; }
+  .login b, .login span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .login span { font-size: 12px; opacity: .7; }
+  details { margin-top: 10px; }
+  summary { color: #8e8e93; font-size: 11px; cursor: pointer; }
   @media (prefers-color-scheme: dark) { .hint { color: #a1a1a6; } }
 </style>
 </head>
@@ -25,12 +33,16 @@
   <div class="title"><img src="icons/icon32.png" alt="">Passwords</div>
   <div id="status" class="status"><div class="dot"></div><div id="text">Checking…</div></div>
   <div id="hint" class="hint"></div>
-  <div id="frames" class="hint" hidden></div>
-  <div id="lookup" class="hint" hidden></div>
-  <div id="passkey" class="hint" hidden></div>
+  <div id="logins" class="logins" hidden></div>
   <button id="update" class="open" hidden></button>
   <button id="open" class="open">Open Passwords</button>
-  <div id="versions" class="small"></div>
+  <details>
+    <summary>Details</summary>
+    <div id="frames" class="hint" hidden></div>
+    <div id="lookup" class="hint" hidden></div>
+    <div id="passkey" class="hint" hidden></div>
+    <div id="versions" class="small"></div>
+  </details>
 </div>
 <script src="popup.js"></script>
 </body>

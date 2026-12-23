@@ -94,10 +94,19 @@ String siteHostOf(String server) {
   return s.startsWith("www.") ? s.substring(4) : s;
 }
 
-const _twoPartSuffixes = {
-  "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br",
-  "com.mx", "com.ar", "com.co", "co.in", "co.za", "com.tr", "com.cn", "com.hk", "com.sg", "com.tw",
+/// Two-part endings that many different owners share: country ones like "co.uk", and hosting
+/// services that give every customer an address of their own ("someone.github.io").
+final _countrySuffix = RegExp(r"^(com|co|net|org|gov|gob|gouv|edu|ac|mil|ne|or|go|gen|ltd|plc|sch|nhs)\.[a-z]{2}$");
+
+const _hostingSuffixes = {
+  "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com",
+  "herokuapp.com", "azurewebsites.net", "cloudfront.net", "onrender.com", "fly.dev", "railway.app", "surge.sh",
+  "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "blogspot.com", "myshopify.com",
+  "wixsite.com", "webflow.io", "repl.co", "replit.app", "glitch.me", "streamlit.app", "lovable.app", "supabase.co",
+  "duckdns.org", "ddns.net", "synology.me",
 };
+
+bool isSharedSuffix(String domain) => _countrySuffix.hasMatch(domain) || _hostingSuffixes.contains(domain);
 
 /// The part of a host a site owns ("oauth.ring.com" -> "ring.com"). IP addresses stay whole.
 String registrableDomainOf(String host) {
@@ -105,7 +114,7 @@ String registrableDomainOf(String host) {
   final parts = host.split(".");
   if (parts.length <= 2) return host;
   final lastTwo = parts.sublist(parts.length - 2).join(".");
-  if (_twoPartSuffixes.contains(lastTwo)) return parts.sublist(parts.length - 3).join(".");
+  if (isSharedSuffix(lastTwo)) return parts.sublist(parts.length - 3).join(".");
   return lastTwo;
 }
 

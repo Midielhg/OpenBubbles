@@ -47,7 +47,36 @@ chrome.runtime.sendMessage({ type: "status" }, (res) => {
     hint.textContent = h;
   }
   details();
+  if (res.ok) logins();
 });
+
+// this page's logins: click one to fill it, also on pages where the menu doesn't open under the box
+async function logins() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || tab.id == null) return;
+  const res = await chrome.runtime.sendMessage({ type: "tabLogins", tabId: tab.id }).catch(() => null);
+  const accounts = (res && res.ok && res.result?.accounts) || [];
+  if (!accounts.length) return;
+  const el = document.getElementById("logins");
+  if (document.getElementById("update").hidden) hint.textContent = "Click a login to fill it on this page.";
+  for (const account of accounts) {
+    const row = document.createElement("button");
+    row.className = "login";
+    const user = document.createElement("b");
+    user.textContent = account.username || "(no username)";
+    const site = document.createElement("span");
+    site.textContent = account.site;
+    row.append(user, site);
+    row.addEventListener("click", async () => {
+      // the page's frames each look for a sign-in box; the first that has one answers
+      const done = await chrome.tabs.sendMessage(tab.id, { type: "popupFill", credentialId: account.id }).catch(() => null);
+      if (done && done.ok) window.close();
+      else hint.textContent = "There's no login box on this page right now.";
+    });
+    el.append(row);
+  }
+  el.hidden = false;
+}
 
 // versions, and what happened with the last passkey request (helps when the browser's own prompt
 // showed up instead)

@@ -7,17 +7,96 @@
   window.__openBubblesPasswords = true;
 
   const USERNAME_HINT = /user|e-?mail|login|log-in|sign-?in|account|phone|identifier|correo|usuario/i;
-  const LOOKUP_TTL_MS = 30000;
+  // names of a sign-in box that only show in its wording, e.g. "Member number"
+  const MEMBER_HINT = /\b(member|customer|client|employee|subscriber|access|card ?holder|online|web)\b.{0,12}\b(id|number|no|code)\b/i;
+  const LOOKUP_TTL_MS = 30000; // after this, answer from memory but ask OpenBubbles again
+  const LOOKUP_STALE_MS = 10 * 60 * 1000; // after this, wait for the new answer
+  const NEXT_STEP_MS = 2 * 60 * 1000;
   // inlined so the icon needn't be exposed to every website (web_accessible_resources)
   const ICON = "data:image/png;base64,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";
 
-  let lookup = null; // { at, promise }
+  let lookup = null; // the last good answer { at, res }
+  let lookingUp = null; // the question on its way
   let host = null;
   let shadow = null;
   let list = null;
   let suppressUntil = 0;
   let suppressOnly = null; // when set, only this box is kept from reopening the menu until then
   const dismissed = new WeakSet();
+
+  // ---------- web components ----------
+  //
+  // Many sites build their sign-in boxes as web components: the box sits in a shadow root, where
+  // document.activeElement and querySelectorAll don't reach.
+
+  let components = false; // set once a box in a shadow root was used; until then stay on the fast path
+  const watchedRoots = new WeakSet();
+
+  const isOurs = (el) => (el.localName || "").startsWith("openbubbles-");
+
+  function shadowOf(el) {
+    if (!(el instanceof HTMLElement) || isOurs(el)) return null;
+    try {
+      if (chrome.dom && chrome.dom.openOrClosedShadowRoot) return chrome.dom.openOrClosedShadowRoot(el);
+    } catch (_) {}
+    return el.openOrClosedShadowRoot || el.shadowRoot || null;
+  }
+
+  // focus moving inside one shadow root, and forms submitted there, can't be seen from the document
+  function watchRoot(root) {
+    components = true;
+    if (watchedRoots.has(root)) return;
+    watchedRoots.add(root);
+    root.addEventListener("focusin", onFocus, true);
+    root.addEventListener("focusout", onBlur, true);
+    root.addEventListener("submit", onSubmit, true);
+  }
+
+  // the focused element, wherever it is
+  function deepActive() {
+    let el = document.activeElement;
+    for (let s; el && (s = shadowOf(el)) && s.activeElement; el = s.activeElement) watchRoot(s);
+    return el;
+  }
+
+  // what an event is really about (closed components only name themselves)
+  function targetOf(e) {
+    const el = e.composedPath ? e.composedPath()[0] : e.target;
+    if (!(el instanceof Element)) return el;
+    const root = el.getRootNode();
+    if (root instanceof ShadowRoot) watchRoot(root);
+    const inner = shadowOf(el);
+    return inner && inner.activeElement ? deepActive() : el;
+  }
+
+  // every input under [root], in page order
+  function inputsIn(root) {
+    if (!components) return [...root.querySelectorAll("input")];
+    const found = [];
+    const walk = (node) => {
+      for (const el of node.querySelectorAll("*")) {
+        if (el instanceof HTMLInputElement) {
+          found.push(el);
+          continue;
+        }
+        const inner = shadowOf(el);
+        if (!inner) continue;
+        watchRoot(inner);
+        walk(inner);
+      }
+    };
+    walk(root);
+    return found;
+  }
+
+  // el.closest that also looks outside the component
+  function closestAcross(el, selector) {
+    for (let node = el; node; node = node.getRootNode().host) {
+      const found = node.closest(selector);
+      if (found) return found;
+    }
+    return null;
+  }
 
   // ---------- field detection ----------
 
@@ -30,7 +109,8 @@
   }
 
   function usable(el) {
-    return el instanceof HTMLInputElement && !el.disabled && !el.readOnly && visible(el);
+    // empty read-only boxes count: some sites keep them read-only until they're focused
+    return el instanceof HTMLInputElement && !el.disabled && (!el.readOnly || !el.value) && visible(el);
   }
 
   // Password boxes with a "show password" eye turn into text boxes when revealed, so remember every
@@ -50,7 +130,7 @@
   }
 
   function passwordInputs(root) {
-    return [...root.querySelectorAll("input")].filter(isPassword);
+    return inputsIn(root).filter(isPassword);
   }
 
   function isTextLike(el) {
@@ -62,20 +142,40 @@
   }
 
   function scopeOf(el) {
-    return el.form || el.closest("form") || el.getRootNode();
+    return el.form || closestAcross(el, "form") || (components ? document : el.getRootNode());
   }
 
   function follows(a, b) {
     // true when b comes after a in the document
+    if (components && a.getRootNode() !== b.getRootNode()) {
+      // in different components: compare the outermost parts that share a parent document
+      const chain = (el) => {
+        const out = [];
+        for (let node = el; node; node = node.getRootNode().host) out.push(node);
+        return out;
+      };
+      const others = chain(b);
+      for (const x of chain(a)) {
+        const y = others.find((o) => o.getRootNode() === x.getRootNode());
+        if (y) return x !== y && !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }
+      return false;
+    }
     return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   }
 
+  // The box before the password is usually the user name, but some forms ask for something else in
+  // between (branch, company code): among the last few, take the one that says it's the user name.
   function usernameFor(password) {
-    const inputs = [...scopeOf(password).querySelectorAll("input")].filter((e) => isTextLike(e) && usable(e));
+    const before = inputsIn(scopeOf(password)).filter((e) => isTextLike(e) && usable(e) && follows(e, password)).slice(-4);
+    const rank = (e) => {
+      if (/username/i.test(e.autocomplete || "")) return 3;
+      if (isSearchLike(e)) return -1;
+      if (e.type === "email" || /user|e-?mail|log-?in|identifier|correo|usuario/i.test(`${e.autocomplete} ${e.name} ${e.id}`)) return 2;
+      return looksLikeUsername(e) ? 1 : 0;
+    };
     let best = null;
-    for (const e of inputs) {
-      if (follows(e, password)) best = e;
-    }
+    for (const e of before) if (!best || rank(e) >= rank(best)) best = e;
     return best;
   }
 
@@ -96,7 +196,8 @@
     if (/username|email/i.test(el.autocomplete || "")) return true;
     if (isSearchLike(el)) return false;
     if (el.type === "email") return true;
-    return USERNAME_HINT.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" "));
+    const own = [el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ");
+    return USERNAME_HINT.test(own) || MEMBER_HINT.test(`${own} ${labelText(el)}`);
   }
 
   // Creating an account or setting a new password: offer a strong password instead of saved logins.
@@ -201,7 +302,7 @@
 
   function hiddenUsername(fields) {
     const scope = scopeOf(fields.password || fields.username);
-    const input = [...scope.querySelectorAll("input")].find((e) =>
+    const input = inputsIn(scope).find((e) =>
       e !== fields.password && e.value && e.type !== "password" &&
       (e.type === "hidden" || e.readOnly || !visible(e)) &&
       (/username|email/i.test(e.autocomplete || "") || /user|e-?mail|login|account|identifier/i.test(`${e.name} ${e.id}`)));
@@ -247,14 +348,52 @@
     });
   }
 
+  function askAccounts() {
+    if (lookingUp) return lookingUp;
+    const asked = send({ type: "lookup" }).then((res) => {
+      if (lookingUp === asked) {
+        lookingUp = null;
+        // only keep answers; after a failure (app closed, timed out) the next click asks again
+        if (res.ok) lookup = { at: Date.now(), res };
+      }
+      return res;
+    });
+    lookingUp = asked;
+    return asked;
+  }
+
+  // The site's saved logins. Answers from memory when it can, so the menu opens at once, and redraws
+  // it if OpenBubbles then says something changed.
   function getAccounts() {
-    if (!lookup || Date.now() - lookup.at > LOOKUP_TTL_MS) {
-      const entry = { at: Date.now(), promise: send({ type: "lookup" }) };
-      lookup = entry;
-      // only keep answers; after a failure (app closed, timed out) the next click asks again
-      entry.promise.then((res) => { if (!res.ok && lookup === entry) lookup = null; });
-    }
-    return lookup.promise;
+    const age = lookup ? Date.now() - lookup.at : Infinity;
+    if (age < LOOKUP_TTL_MS) return Promise.resolve(lookup.res);
+    const old = lookup && lookup.res;
+    const asked = askAccounts();
+    if (age > LOOKUP_STALE_MS || !(old.result?.accounts || []).length) return asked;
+    asked.then((res) => {
+      if (!res.ok || !field || field.code || JSON.stringify(res.result) === JSON.stringify(old.result)) return;
+      const fields = loginFieldsFor(field.anchor);
+      if (fields) show(fields);
+    });
+    return Promise.resolve(old);
+  }
+
+  function forgetAccounts() {
+    lookup = null;
+    lookingUp = null;
+  }
+
+  // Ask before the first click, as soon as the page has a sign-in box
+  let warmed = false;
+
+  function warm() {
+    if (warmed || lookup || document.visibilityState === "hidden" || orphaned()) return;
+    warmed = true;
+    askAccounts();
+  }
+
+  function warmIfSignIn() {
+    if (!warmed && document.querySelector('input[type="password"], input[autocomplete~="username" i]')) warm();
   }
 
   // After the extension is updated or reloaded, scripts left in open pages can't reach it anymore;
@@ -284,8 +423,39 @@
   const pendingMenus = new Map(); // top frame: nonce -> { accounts, note }, waiting for its position
   const fieldsByNonce = new Map(); // frames: nonce -> fields to fill when the top frame's menu is used
 
+  // !important inside the shadow root beats anything the page's own styles say about the host, so a
+  // page can't make the menu invisible or move it under something else
+  const HOST_STYLE = `:host { all: initial !important; display: block !important; position: fixed !important;
+      left: 0 !important; top: 0 !important; z-index: 2147483647 !important; }`;
+
+  // Puts one of our elements above everything on the page. An open pop-up window (a modal <dialog>)
+  // blocks clicks on everything outside it, so for a box in one ours goes in there too.
+  function mount(el, dialog) {
+    el.setAttribute("popover", "manual");
+    (dialog || document.documentElement).appendChild(el);
+    try {
+      el.showPopover();
+    } catch (_) {} // older browsers: the z-index has to do
+  }
+
+  function modalAround(el) {
+    try {
+      return closestAcross(el, "dialog:modal");
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function topModal() {
+    try {
+      return [...document.querySelectorAll("dialog:modal")].pop() || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   const STYLE = `
-    :host { all: initial; }
+    ${HOST_STYLE}
     .menu {
       position: fixed; z-index: 2147483647; min-width: 240px; max-width: 360px;
       max-height: min(360px, calc(100vh - 16px)); overflow-y: auto;
@@ -334,10 +504,9 @@
     style.textContent = STYLE;
     list = document.createElement("div");
     list.className = "menu";
-    // keep focus in the page's field (even in another frame) while the menu is clicked
-    list.addEventListener("mousedown", (e) => e.preventDefault());
     shadow.append(style, list);
-    document.documentElement.appendChild(host);
+    const near = menu.local ? field && field.anchor : menu.frame;
+    mount(host, near && modalAround(near));
   }
 
   function removeMenu() {
@@ -346,21 +515,79 @@
     host = null;
   }
 
+  // where a field in a frame is now: its place in the frame, wherever the frame has moved to
+  function rectInFrame(frame, r) {
+    const fr = frame.getBoundingClientRect();
+    const cs = getComputedStyle(frame);
+    const dx = fr.left + frame.clientLeft + (parseFloat(cs.paddingLeft) || 0);
+    const dy = fr.top + frame.clientTop + (parseFloat(cs.paddingTop) || 0);
+    return { left: r.left + dx, top: r.top + dy, bottom: r.bottom + dy, width: r.width };
+  }
+
   function position() {
     if (!menu || !list) return;
-    let r = menu.rect;
+    let r;
     if (menu.local) {
       const anchor = field && field.anchor;
       if (!anchor || !anchor.isConnected || !visible(anchor)) return closeMenu();
       r = rectOf(anchor);
+    } else {
+      if (!menu.frame.isConnected) return removeMenu();
+      r = rectInFrame(menu.frame, menu.rect);
     }
     const menuHeight = list.offsetHeight || 0;
     let top = r.bottom + 4;
     if (top + menuHeight > window.innerHeight && r.top - menuHeight - 4 > 0) top = r.top - menuHeight - 4;
     const left = Math.max(4, Math.min(r.left, window.innerWidth - list.offsetWidth - 4));
-    list.style.top = `${Math.max(4, top)}px`;
-    list.style.left = `${left}px`;
-    list.style.minWidth = `${Math.max(240, Math.min(r.width, 360))}px`;
+    const at = {
+      top: `${Math.max(4, top)}px`,
+      left: `${left}px`,
+      minWidth: `${Math.max(240, Math.min(r.width, 360))}px`,
+      // the box was scrolled out of sight
+      visibility: r.bottom < 0 || r.top > window.innerHeight ? "hidden" : "visible",
+    };
+    for (const [name, value] of Object.entries(at)) if (list.style[name] !== value) list.style[name] = value;
+  }
+
+  // While a menu is open, keep it on its box when the page moves things around, and put it back if
+  // the page's own scripts removed it.
+  let following = 0;
+
+  function follow() {
+    if (!following) following = setInterval(followOnce, 100);
+  }
+
+  function followOnce() {
+    if (IS_TOP ? !menu : !field) {
+      clearInterval(following);
+      following = 0;
+    } else if (IS_TOP) {
+      if (menu.local && field && !field.anchor.isConnected) {
+        // the page swapped the box for a new one
+        closeMenu();
+        const el = deepActive();
+        const fields = el && loginFieldsFor(el);
+        if (fields) show(fields);
+      } else if (host && !host.isConnected && (menu.revived || 0) < 5) {
+        menu.revived = (menu.revived || 0) + 1;
+        renderMenu();
+      } else {
+        position();
+      }
+    } else {
+      reportPosition();
+    }
+  }
+
+  // tells the page around this frame where the field is (position only)
+  function reportPosition() {
+    if (!field.anchor.isConnected) return closeMenu();
+    const rect = rectOf(field.anchor);
+    if (rect.bottom < 0 || rect.top > window.innerHeight) return closeMenu();
+    const key = JSON.stringify(rect);
+    if (key === field.reported) return;
+    field.reported = key;
+    window.parent.postMessage({ __openbubbles: "offset", nonce: field.nonce, rect }, "*");
   }
 
   function header() {
@@ -402,30 +629,63 @@
       if (account.generate) site.classList.add("mono");
       text.append(user, site);
       item.append(key, text);
-      item.addEventListener("click", (e) => e.isTrusted && pick(account));
       list.append(item);
     });
     position();
+    const active = list.querySelector(".item.active");
+    if (active) {
+      if (active.offsetTop < list.scrollTop) list.scrollTop = active.offsetTop;
+      else if (active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = active.offsetTop + active.offsetHeight - list.clientHeight;
+      }
+    }
   }
 
   function openMenu(m) {
-    menu = { active: -1, accounts: [], note: null, ...m };
+    menu = { active: -1, accounts: [], note: null, ...m, shownAt: performance.now() };
+    follow();
     renderMenu();
   }
 
   function tryOpenRemote(nonce) {
-    const rect = offsets.get(nonce);
+    const at = offsets.get(nonce);
     const data = pendingMenus.get(nonce);
-    if (!rect || !data) return;
+    if (!at || !data) return;
     offsets.delete(nonce);
     pendingMenus.delete(nonce);
-    openMenu({ nonce, rect, accounts: data.accounts || [], note: data.note || null, local: false });
+    openMenu({ nonce, frame: at.frame, rect: at.rect, accounts: data.accounts || [], note: data.note || null, local: false });
+  }
+
+  // Clicks on the menu never reach the page: many pop-up sign-ins close themselves on any press
+  // outside them. This listens on the window, before the page's own handlers.
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "touchstart", "touchend", "click", "dblclick"]) {
+    window.addEventListener(type, (e) => {
+      if (!host || !e.composedPath().includes(host)) return;
+      e.stopImmediatePropagation();
+      // keep focus in the page's field (even in another frame) while the menu is clicked
+      if (type === "mousedown") e.preventDefault();
+      if (type !== "click" || !e.isTrusted || !menu) return;
+      const item = shadow.elementFromPoint(e.clientX, e.clientY)?.closest(".item");
+      const i = item ? [...list.querySelectorAll(".item")].indexOf(item) : -1;
+      if (i >= 0) pick(menu.accounts[i]);
+    }, true);
+  }
+
+  // Only a click on a menu the user could see counts: not one faded out by the page, or one that
+  // popped up under the pointer in the middle of a click.
+  function shownFairly(m) {
+    if (performance.now() - (m.shownAt || 0) < 150) return false;
+    for (let el = host; el; el = el.parentElement || el.getRootNode().host) {
+      const s = getComputedStyle(el);
+      if (parseFloat(s.opacity) < 0.5 || s.visibility === "hidden") return false;
+    }
+    return true;
   }
 
   // a click on an account in the menu
   async function pick(account) {
     const m = menu;
-    if (!m) return;
+    if (!m || !shownFairly(m)) return;
     removeMenu();
     if (account.passkey) return useConditionalPasskey(account);
     if (account.generate && m.local) return fillGenerated(field);
@@ -443,6 +703,17 @@
     if (IS_TOP) removeMenu();
     else if (field) send({ type: "remoteHide", nonce: field.nonce });
     field = null;
+  }
+
+  // opens the menu for [field], or asks the top frame to
+  function openForField(note = null) {
+    const { nonce, accounts } = field;
+    if (IS_TOP) return openMenu({ nonce, accounts, note, local: true });
+    fieldsByNonce.set(nonce, field);
+    if (fieldsByNonce.size > 30) fieldsByNonce.delete(fieldsByNonce.keys().next().value);
+    follow();
+    reportPosition();
+    if (field) send({ type: "remoteMenu", nonce, accounts, note });
   }
 
   function setActive(active) {
@@ -475,10 +746,7 @@
     const generated = strongPassword();
     const accounts = [...saved, { generate: true, id: "__generate__", username: "Use Strong Password", site: generated }];
     field = { ...fields, anchor, accounts, active: -1, nonce: crypto.randomUUID(), generated };
-    if (IS_TOP) return openMenu({ nonce: field.nonce, accounts, note: null, local: true });
-    fieldsByNonce.set(field.nonce, field);
-    window.parent.postMessage({ __openbubbles: "offset", nonce: field.nonce, rect: rectOf(anchor) }, "*");
-    send({ type: "remoteMenu", nonce: field.nonce, accounts, note: null });
+    openForField();
   }
 
   // fills the strong password into the new-password boxes (password and its confirmation)
@@ -492,27 +760,44 @@
     fields.password.focus();
   }
 
-  async function showCodes(fields, gen) {
-    const res = await send({ type: "codes" });
-    if (gen !== showGen) return;
-    const anchor = document.activeElement;
-    if (!fields.code || (anchor !== fields.code && !(fields.boxes || []).includes(anchor))) return;
-    if (dismissed.has(fields.code) || !res.ok) return;
-    const accounts = [
-      ...(res.result?.texted || []).map((c) => ({ code: c.code, id: c.id, username: c.code, site: `From Messages, ${c.from}` })),
-      ...(res.result?.authenticator || []).map((t) => ({ totp: true, id: `__totp__${t.id}`, username: "Authenticator code", site: t.username })),
-    ];
-    if (!accounts.length) return closeMenu();
-    field = { ...fields, anchor, accounts, active: -1, nonce: crypto.randomUUID() };
-    if (IS_TOP) return openMenu({ nonce: field.nonce, accounts, note: null, local: true });
-    fieldsByNonce.set(field.nonce, field);
-    window.parent.postMessage({ __openbubbles: "offset", nonce: field.nonce, rect: rectOf(anchor) }, "*");
-    send({ type: "remoteMenu", nonce: field.nonce, accounts, note: null });
+  // Offers codes for the focused code box, and keeps looking for a few minutes: the text usually
+  // arrives after the box was focused.
+  let codeWatch = 0;
+
+  async function showCodes(fields) {
+    const watch = ++codeWatch;
+    const until = Date.now() + 4 * 60 * 1000;
+    let shown = "";
+    while (watch === codeWatch && Date.now() < until) {
+      if (document.visibilityState !== "hidden") {
+        const res = await send({ type: "codes" });
+        const anchor = deepActive();
+        const boxes = fields.boxes || [fields.code];
+        if (watch !== codeWatch || !boxes.includes(anchor) || dismissed.has(fields.code) || !res.ok) return;
+        if (boxes.some((b) => b.value)) return;
+        const accounts = [
+          ...(res.result?.texted || []).map((c) => ({ code: c.code, id: c.id, username: c.code, site: `From Messages, ${c.from}` })),
+          ...(res.result?.authenticator || []).map((t) => ({ totp: true, id: `__totp__${t.id}`, username: "Authenticator code", site: t.username })),
+        ];
+        const key = JSON.stringify(accounts);
+        if (key !== shown) {
+          shown = key;
+          if (accounts.length) {
+            field = { ...fields, anchor, accounts, active: -1, nonce: crypto.randomUUID() };
+            openForField();
+          } else {
+            closeMenu();
+          }
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
   }
 
   // fills a code into its box, or one digit per box for split code boxes
   function fillCode(fields, code) {
     if (!fields || !code) return;
+    codeWatch++;
     closeMenu();
     suppress();
     if (fields.boxes && fields.boxes.length >= code.length) {
@@ -542,15 +827,26 @@
     send({ type: "codeUsed", id: account.id });
   }
 
+  const NOTES = {
+    not_running: "Open OpenBubbles on this PC to fill passwords.",
+    not_ready: "Passwords aren't ready yet. Open Passwords in OpenBubbles.",
+    extension: "Passwords was updated. Reload this page to use it here.",
+    timeout: "OpenBubbles didn't answer. Try again in a moment.",
+    not_installed: "Set up the extension in OpenBubbles > Settings > Passwords.",
+  };
+
+  const typedIn = new WeakSet(); // user name boxes the user typed in
+
   async function show(fields) {
     const gen = ++showGen;
-    if (fields.code) return showCodes(fields, gen);
-    if (fields.signup && fields.password && document.activeElement === fields.password) {
+    codeWatch++;
+    if (fields.code) return showCodes(fields);
+    if (fields.signup && fields.password && deepActive() === fields.password) {
       if (dismissed.has(fields.password) || fields.password.value) return;
       // Sites often mark sign-in boxes as new passwords too (WatchGuard's does), so whenever this site
       // has saved logins, offer them first and a strong password after them
       const saved = await getAccounts();
-      if (gen !== showGen || document.activeElement !== fields.password) return;
+      if (gen !== showGen || deepActive() !== fields.password) return;
       let savedAccounts = saved.ok ? saved.result?.accounts || [] : [];
       const typed = fields.username && fields.username.value;
       const forTyped = typed ? savedAccounts.filter((a) => sameUser(a.username, typed)) : [];
@@ -560,18 +856,13 @@
     const res = await getAccounts();
     // the user may have typed, or moved on, while we waited
     if (gen !== showGen) return;
-    const anchor = document.activeElement;
+    const anchor = deepActive();
     if (anchor !== fields.username && anchor !== fields.password) return;
     if (dismissed.has(anchor)) return;
     let accounts = [];
     let note = null;
     if (!res.ok) {
-      if (res.error === "not_running") note = "Open OpenBubbles on this PC to fill passwords.";
-      else if (res.error === "not_ready") note = "Passwords aren't ready yet. Open Passwords in OpenBubbles.";
-      else if (res.error === "extension") note = "Passwords was updated. Reload this page to use it here.";
-      else if (res.error === "timeout") note = "OpenBubbles didn't answer. Try again in a moment.";
-      else if (res.error === "not_installed") note = "Set up the extension in OpenBubbles > Settings > Passwords.";
-      else note = `Couldn't get your passwords (${res.error}).`;
+      note = NOTES[res.error] || `Couldn't get your passwords (${res.error}).`;
     } else {
       accounts = res.result?.accounts || [];
       if (fields.username && fields.username.value && anchor === fields.password) {
@@ -581,31 +872,36 @@
       } else if (!fields.username) {
         // password step after the account was chosen on an earlier step: offer just that login
         const only = await chosenAccounts(fields, accounts);
-        if (gen !== showGen || document.activeElement !== anchor) return;
+        if (gen !== showGen || deepActive() !== anchor) return;
         if (only.length) accounts = only;
       }
-      if (IS_TOP && conditional && conditional.passkeys.length && fields.username && anchor === fields.username) {
+      if (anchor === fields.username && typedIn.has(anchor) && anchor.value.trim()) {
+        // narrow the list to what's being typed; names that start with it come first
+        const typed = anchor.value.trim().toLowerCase();
+        const at = (a) => (a.username || "").toLowerCase().indexOf(typed);
+        accounts = accounts.filter((a) => at(a) >= 0).sort((a, b) => (at(a) > 0) - (at(b) > 0));
+      } else if (IS_TOP && conditional && conditional.passkeys.length && fields.username && anchor === fields.username) {
         accounts = [...conditional.passkeys, ...accounts];
       }
       if (!accounts.length) return closeMenu();
     }
     field = { ...fields, anchor, accounts, active: -1, nonce: crypto.randomUUID() };
-    if (IS_TOP) {
-      openMenu({ nonce: field.nonce, accounts, note, local: true });
-      return;
-    }
-    fieldsByNonce.set(field.nonce, field);
-    window.parent.postMessage({ __openbubbles: "offset", nonce: field.nonce, rect: rectOf(anchor) }, "*");
-    send({ type: "remoteMenu", nonce: field.nonce, accounts, note });
+    openForField(note);
   }
 
   // ---------- filling ----------
 
   function setValue(input, value) {
     input.focus();
+    if (input.readOnly) return; // see settle()
+    typedIn.delete(input); // the next click lists every account again
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    // some sites only notice key presses (and keep their button off until then)
+    const key = (type) => input.dispatchEvent(new KeyboardEvent(type, { bubbles: true, composed: true, key: "Unidentified" }));
+    key("keydown");
     setter.call(input, value);
-    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: value }));
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertReplacementText", data: value }));
+    key("keyup");
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -615,41 +911,142 @@
     suppressOnly = only;
   }
 
-  function applyFill(fields, result) {
+  function applyFill(fields, result, credentialId) {
     const { username, password } = result || {};
     // on a user-name-only step the password box that comes next should still offer its login
     suppress(fields.password ? null : fields.username);
     const scope = fields.password && scopeOf(fields.password);
     if (fields.username && fields.username.isConnected && username) setValue(fields.username, username);
-    if (!fields.password || !password) return;
-    if (fields.password.isConnected) setValue(fields.password, password);
-    // some sites replace or clear the password box when the user name changes: fill the box that's
-    // there now, if there's exactly one empty one
-    setTimeout(() => {
-      if (fields.password.isConnected && fields.password.value) return;
-      const root = scope && scope.isConnected ? scope : document;
-      const empty = passwordInputs(root).filter((p) => usable(p) && !isNewPassword(p) && !p.value);
-      if (empty.length !== 1) return;
-      suppress();
-      setValue(empty[0], password);
-    }, 120);
+    if (fields.password && fields.password.isConnected && password) setValue(fields.password, password);
+    settle(fields, username, password, scope);
+    if (!fields.password && username && credentialId) expectPassword(credentialId, username, fields.username);
+  }
+
+  // Some sites clear the boxes or swap them for new ones just after they change. Look again a few
+  // times and fill what's empty, until the user does something.
+  let fillRun = 0;
+
+  function settle(fields, username, password, scope) {
+    const run = ++fillRun;
+    for (const delay of [120, 400, 900, 1600]) {
+      setTimeout(() => {
+        if (run !== fillRun) return;
+        let { username: user, password: pass } = fields;
+        if (pass && !pass.isConnected) {
+          // fill the box that's there now, if there's exactly one empty one
+          const root = scope && scope.isConnected ? scope : document;
+          const empty = passwordInputs(root).filter((p) => usable(p) && !isNewPassword(p) && !p.value);
+          if (empty.length !== 1) return;
+          pass = empty[0];
+          user = usernameFor(pass);
+        }
+        const redoUser = user && user.isConnected && username && !user.value && usable(user);
+        const redoPass = pass && password && !pass.value && usable(pass);
+        if (!redoUser && !redoPass) return;
+        suppress(fields.password ? null : fields.username);
+        if (redoUser) setValue(user, username);
+        if (redoPass || (pass && password && !pass.value)) setValue(pass, password);
+      }, delay);
+    }
+  }
+
+  // ----- the password step of a two-step sign-in -----
+  //
+  // The user picked an account for a page that only asked for the user name. When the password box
+  // shows up within two minutes, in this page or the next one of the same site, fill that same
+  // account's password, once. OpenBubbles still checks that it was saved for the site.
+
+  let nextStep = null; // { credentialId, username, box, until }
+  let steppingIn = false;
+
+  function expectPassword(credentialId, username, box) {
+    awaitNextStep({ credentialId, username, box });
+    send({ type: "chosen", credentialId, username });
+  }
+
+  function dropNextStep() {
+    nextStep = null;
+    send({ type: "chosenDone" });
+  }
+
+  async function fillNextStep() {
+    const step = nextStep;
+    if (!step || steppingIn || document.visibilityState === "hidden") return;
+    if (Date.now() > step.until) return void (nextStep = null);
+    if (step.box && step.box.isConnected && !sameUser(step.box.value, step.username)) {
+      // changed to another account (an emptied box is the page moving on)
+      if (step.box.value) dropNextStep();
+      return;
+    }
+    const shown = passwordInputs(document).filter(usable);
+    if (shown.length !== 1 || shown[0].value) return;
+    const password = shown[0];
+    if (isSignup(password) === true) return;
+    const user = usernameFor(password);
+    const named = (user && user.value) || hiddenUsername({ password });
+    if (named && named.includes("@") && step.username.includes("@") && !sameUser(named, step.username)) return dropNextStep();
+    dropNextStep();
+    steppingIn = true;
+    const res = await send({ type: "fill", credentialId: step.credentialId });
+    steppingIn = false;
+    if (!password.isConnected || password.value || !usable(password)) return;
+    if (res.ok) {
+      closeMenu();
+      applyFill({ username: user && !user.value ? user : null, password }, res.result);
+    } else if (deepActive() === password) {
+      show(loginFieldsFor(password));
+    }
+  }
+
+  let stepTimer = 0;
+
+  function awaitNextStep(step) {
+    nextStep = { ...step, until: Date.now() + NEXT_STEP_MS };
+    clearInterval(stepTimer);
+    stepTimer = setInterval(() => {
+      if (nextStep) fillNextStep();
+      else clearInterval(stepTimer);
+    }, 150);
+    fillNextStep();
   }
 
   async function fillFromApp(fields, credentialId) {
     if (!fields) return;
     closeMenu();
     const res = await send({ type: "fill", credentialId });
-    if (res.ok) return applyFill(fields, res.result);
-    if (res.error !== "denied" && IS_TOP) {
+    if (res.ok) return applyFill(fields, res.result, credentialId);
+    if (res.error === "denied") return;
+    forgetAccounts(); // it may have been changed or deleted since
+    if (IS_TOP && fields.anchor) {
       field = fields;
-      openMenu({ nonce: fields.nonce, note: FILL_FAILED, local: true });
+      openMenu({ nonce: fields.nonce, note: res.error === "not_found" ? FILL_FAILED : NOTES[res.error] || FILL_FAILED, local: true });
     }
+  }
+
+  // The boxes to fill when an account is chosen in the toolbar popup: the focused one's, else the
+  // page's sign-in form
+  function bestFields() {
+    const focused = deepActive();
+    const fields = focused && loginFieldsFor(focused);
+    if (fields && !fields.code) return fields;
+    const boxes = inputsIn(document).filter(usable);
+    const password = boxes.find((p) => isPassword(p) && isSignup(p) !== true);
+    if (password) return loginFieldsFor(password);
+    const user = boxes.find((e) => isTextLike(e) && looksLikeUsername(e));
+    return user ? { username: user, password: null } : null;
   }
 
   // ---------- messages ----------
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg) return;
+    if (msg.type === "popupFill" && typeof msg.credentialId === "string") {
+      const fields = bestFields();
+      if (!fields) return; // another frame may have them
+      sendResponse({ ok: true });
+      fillFromApp({ ...fields, anchor: fields.password || fields.username, nonce: crypto.randomUUID() }, msg.credentialId);
+      return;
+    }
     if (msg.type === "doFill") {
       const fields = fieldsByNonce.get(msg.nonce);
       if (fields && msg.generate) fillGenerated(fields);
@@ -657,13 +1054,13 @@
         const item = (fields.accounts || []).find((a) => a.id === msg.codeId);
         if (item) fillCode(fields, item.code);
       } else if (fields && typeof msg.code === "string") fillCode(fields, msg.code);
-      else if (fields) applyFill(fields, msg);
+      else if (fields) applyFill(fields, msg, msg.credentialId);
       return;
     }
     if (msg.type === "openMenu") {
       // the extension's keyboard shortcut: offer logins (or codes) for the focused box, even where
       // the menu didn't open by itself
-      const el = document.activeElement;
+      const el = deepActive();
       if (!document.hasFocus() || !(el instanceof HTMLInputElement) || !usable(el)) return;
       dismissed.delete(el);
       suppressUntil = 0;
@@ -697,16 +1094,16 @@
     if (!d || d.__openbubbles !== "offset" || typeof d.nonce !== "string" || !d.rect) return;
     const frame = [...document.querySelectorAll("iframe, frame")].find((f) => f.contentWindow === e.source);
     if (!frame) return;
-    const fr = frame.getBoundingClientRect();
-    const cs = getComputedStyle(frame);
-    const dx = fr.left + frame.clientLeft + (parseFloat(cs.paddingLeft) || 0);
-    const dy = fr.top + frame.clientTop + (parseFloat(cs.paddingTop) || 0);
-    const rect = { left: d.rect.left + dx, top: d.rect.top + dy, bottom: d.rect.bottom + dy, width: d.rect.width };
-    if (IS_TOP) {
-      offsets.set(d.nonce, rect);
-      tryOpenRemote(d.nonce);
+    if (!IS_TOP) {
+      window.parent.postMessage({ __openbubbles: "offset", nonce: d.nonce, rect: rectInFrame(frame, d.rect) }, "*");
+    } else if (menu && menu.nonce === d.nonce) {
+      menu.frame = frame;
+      menu.rect = d.rect;
+      position();
     } else {
-      window.parent.postMessage({ __openbubbles: "offset", nonce: d.nonce, rect }, "*");
+      offsets.set(d.nonce, { frame, rect: d.rect });
+      if (offsets.size > 30) offsets.delete(offsets.keys().next().value);
+      tryOpenRemote(d.nonce);
     }
   });
 
@@ -719,7 +1116,7 @@
 
   function noteField(el, fields) {
     if (!(el instanceof HTMLInputElement)) return;
-    const kind = !fields ? "not a login box" : fields.code ? "code box" : fields.password && document.activeElement === fields.password ? "password box" : "user name box";
+    const kind = !fields ? "not a login box" : fields.code ? "code box" : fields.password && deepActive() === fields.password ? "password box" : "user name box";
     try {
       chrome.runtime.sendMessage({ type: "fieldSeen", kind, field: `${el.type}#${el.id || el.name || "?"}` }, () => void chrome.runtime.lastError);
     } catch (_) {}
@@ -730,10 +1127,14 @@
   let pressing = false;
   let pressFocused = null;
 
+  const seenFocus = new WeakSet(); // the same event can arrive from the document and a component
+
   function onFocus(e) {
-    if (orphaned()) return;
+    if (orphaned() || seenFocus.has(e)) return;
+    if (e.type === "focusin") seenFocus.add(e);
     notePasswords();
-    const el = e.composedPath ? e.composedPath()[0] : e.target;
+    const el = targetOf(e);
+    if (el instanceof Element && isOurs(el)) return;
     const clicked = e.type === "click" && e.isTrusted;
     if (clicked) {
       // the user is asking for it, even right after a fill
@@ -747,6 +1148,7 @@
     noteField(el, fields);
     if (!fields) return closeMenu();
     if (pressing) pressFocused = el;
+    if (steppingIn && el === fields.password) return; // its password is on the way
     show(fields);
   }
 
@@ -757,27 +1159,44 @@
   }
 
   document.addEventListener("focusin", onFocus, true);
-  document.addEventListener("pointerdown", () => {
+  document.addEventListener("pointerdown", (e) => {
+    if (e.isTrusted) fillRun++; // the user took over
     pressing = true;
     pressFocused = null;
     notePasswords();
   }, true);
   document.addEventListener("click", (e) => {
-    const el = e.composedPath ? e.composedPath()[0] : e.target;
+    const el = targetOf(e);
     pressing = false;
-    if (host && el === host) return;
     if (field && el === field.anchor && (menuShowing() || pressFocused === el)) return;
-    if (el instanceof HTMLInputElement && el === document.activeElement) return onFocus(e);
-    if (pressFocused && pressFocused === document.activeElement) return;
+    if (el instanceof HTMLInputElement && el === deepActive()) return onFocus(e);
+    if (pressFocused && pressFocused === deepActive()) return;
     closeMenu();
   }, true);
-  document.addEventListener("focusout", () => {
+  function onBlur() {
     setTimeout(() => {
-      if (field && document.activeElement !== field.anchor) closeMenu();
+      if (field && deepActive() !== field.anchor) closeMenu();
     }, 150);
+  }
+
+  document.addEventListener("focusout", onBlur, true);
+  // typing in the user name box narrows the menu
+  document.addEventListener("input", (e) => {
+    const el = targetOf(e);
+    if (!e.isTrusted || !lookup || !isTextLike(el) || el !== deepActive()) return;
+    typedIn.add(el);
+    const fields = loginFieldsFor(el);
+    if (fields && fields.username === el) show(fields);
   }, true);
+  document.addEventListener("pointerover", (e) => {
+    if (warmed || lookup) return;
+    const el = e.composedPath()[0];
+    if (el instanceof HTMLInputElement && loginFieldsFor(el)) warm();
+  }, { capture: true, passive: true });
   document.addEventListener("keydown", (e) => {
-    if (!field || e.target !== field.anchor) {
+    if (!e.isTrusted) return; // a page can't work the menu's keys
+    fillRun++;
+    if (!field || targetOf(e) !== field.anchor) {
       if ((e.key || "").length === 1) showGen++; // typing elsewhere: don't pop a menu up late
       return;
     }
@@ -785,6 +1204,9 @@
     if (e.key === "Escape") {
       dismissed.add(field.anchor);
       closeMenu();
+      // only the menu: not also the pop-up window the box is in
+      e.preventDefault();
+      e.stopPropagation();
     } else if (n && e.key === "ArrowDown") {
       setActive((field.active + 1) % n);
       e.preventDefault();
@@ -806,16 +1228,37 @@
         fillFromApp(field, account.id);
       }
     } else if ((e.key || "").length === 1) {
-      // the user is typing their own value
-      closeMenu();
+      // the user is typing their own value (a user name narrows the list instead, see above)
+      if (field.anchor !== field.username || !field.accounts.length) closeMenu();
     }
   }, true);
-  window.addEventListener("scroll", () => {
-    if (IS_TOP && menu && !menu.local) removeMenu(); // the frame moved under the menu
-    else if (IS_TOP) position();
-    else if (field) closeMenu();
-  }, true);
-  window.addEventListener("resize", () => (IS_TOP ? position() : field && closeMenu()));
+  const onMove = () => (IS_TOP ? position() : field && reportPosition());
+  window.addEventListener("scroll", onMove, { capture: true, passive: true });
+  window.addEventListener("resize", onMove);
+
+  function onReady() {
+    warmIfSignIn();
+    // sign-in forms that scripts add later
+    let queued = false;
+    const observer = new MutationObserver(() => {
+      if (warmed) return observer.disconnect();
+      if (queued) return;
+      queued = true;
+      setTimeout(() => {
+        queued = false;
+        warmIfSignIn();
+      }, 400);
+    });
+    if (!warmed) observer.observe(document.documentElement, { childList: true, subtree: true });
+    // an account picked on the previous page of a two-step sign-in
+    send({ type: "chosenBefore" }).then((res) => {
+      if (res.ok && res.result && !nextStep) awaitNextStep({ ...res.result, box: null });
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onReady, { once: true });
+  else onReady();
+  document.addEventListener("visibilitychange", warmIfSignIn);
 
   // ---------- offering to save ----------
   //
@@ -845,7 +1288,7 @@
     const passwords = filledPasswords(root);
     if (!passwords.length) {
       // first step of a two-step sign-in: remember the user name for the password step
-      const user = [...root.querySelectorAll("input")].find((e) => isTextLike(e) && e.value && looksLikeUsername(e));
+      const user = inputsIn(root).find((e) => isTextLike(e) && e.value && looksLikeUsername(e));
       if (user) send({ type: "rememberUsername", username: user.value.trim() });
       return;
     }
@@ -868,29 +1311,31 @@
     send({ type: "capture", username, password: password.value, oldPassword: old ? old.value : "", hints });
   }
 
-  document.addEventListener("submit", (e) => {
+  function onSubmit(e) {
     if (e.target instanceof HTMLFormElement) capture(e.target);
-  }, true);
+  }
+
+  document.addEventListener("submit", onSubmit, true);
 
   // sites that sign in with script instead of submitting a form
   document.addEventListener("click", (e) => {
     const el = e.composedPath ? e.composedPath()[0] : e.target;
     const button = el instanceof Element ? el.closest('button, input[type="submit"], [role="button"]') : null;
-    if (!button || button === host) return;
-    const root = button.closest("form") || (filledPasswords(document).length ? document : null);
+    if (!button) return;
+    const root = closestAcross(button, "form") || (filledPasswords(document).length ? document : null);
     if (root) capture(root);
   }, true);
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || (field && field.active >= 0)) return;
-    const el = e.target;
+    const el = targetOf(e);
     if (el instanceof HTMLInputElement && (isPassword(el) || isTextLike(el))) capture(scopeOf(el));
   }, true);
 
   let banner = null;
 
   const BANNER_STYLE = `
-    :host { all: initial; }
+    ${HOST_STYLE}
     .card {
       position: fixed; top: 16px; right: 16px; z-index: 2147483647; width: 340px; box-sizing: border-box;
       background: #fff; color: #1d1d1f; border: 1px solid rgba(0,0,0,.12); border-radius: 14px;
@@ -1034,6 +1479,7 @@
       const username = userInput.value.trim();
       closeBanner();
       const res = await send({ type: "saveDecision", id: pending.id, decision, username });
+      if (decision === "save") forgetAccounts();
       if (decision === "save" && !res.ok) {
         showBanner({ ...pending, username, state, asNew, failed: true });
       }
@@ -1046,7 +1492,7 @@
     refresh();
     card.append(top, userRow, asNewLink, buttons);
     root.append(style, card);
-    document.documentElement.appendChild(banner);
+    mount(banner, topModal());
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
@@ -1171,7 +1617,7 @@
     }
     card.append(row);
     root.append(style, card);
-    document.documentElement.appendChild(el);
+    mount(el, topModal());
     passkeyCard = { id, el };
   }
 
