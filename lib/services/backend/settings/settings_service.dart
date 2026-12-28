@@ -8,6 +8,7 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/main.dart';
+import 'package:bluebubbles/services/backend/settings/settings_file_guard.dart';
 import 'package:bluebubbles/services/network/backend_service.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,7 @@ import 'package:get/get.dart';
 import 'package:github/github.dart' hide Source;
 import 'package:local_auth/local_auth.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:store_checker/store_checker.dart';
 import 'package:tuple/tuple.dart';
@@ -39,6 +41,9 @@ class SettingsService extends GetxService {
   bool get canAuthenticate => _canAuthenticate && (Platform.isWindows || (fs.androidInfo?.version.sdkInt ?? 0) > 28);
 
   Future<void> init({bool headless = false}) async {
+    if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+      await SettingsFileGuard.check((await getApplicationSupportDirectory()).path);
+    }
     prefs = await SharedPreferences.getInstance();
     settings = Settings.getSettings();
     if (!headless && !kIsWeb && !kIsDesktop) {

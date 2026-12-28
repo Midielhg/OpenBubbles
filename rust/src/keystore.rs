@@ -184,7 +184,7 @@ pub fn setup_keystore(dir: String, keystore: Arc<dyn NativeKeystore>) {
         init_keystore(BackupKeystore {
             state: RwLock::new(state),
             update_state: Box::new(move |state| {
-                plist::to_file_xml(&keystore_path, state).unwrap();
+                rustpush::state_files::write_plist(&keystore_path, state).unwrap();
             }),
             hardware: keystore,
             unlocked_key: RwLock::new(key),
@@ -194,7 +194,7 @@ pub fn setup_keystore(dir: String, keystore: Arc<dyn NativeKeystore>) {
         init_keystore(SoftwareKeystore {
             state: RwLock::new(state),
             update_state: Box::new(move |state| {
-                plist::to_file_xml(&soft_keystore, state).unwrap();
+                rustpush::state_files::write_plist(&soft_keystore, state).unwrap();
             }),
             encryptor: keystore,
         });

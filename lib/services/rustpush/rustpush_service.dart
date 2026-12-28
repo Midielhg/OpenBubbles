@@ -5033,6 +5033,8 @@ class RustPushService extends GetxService {
           );
           Get.delete<SetupViewController>(force: true);
         } catch (e) { }
+        // the chat list was skipped at launch because setup wasn't finished, and nothing loads it later
+        if (kIsDesktop && ls.isUiThread) chats.init();
       }
       Timer.periodic(const Duration(days: 1), (timer) => validateSubState());
       validateSubState();

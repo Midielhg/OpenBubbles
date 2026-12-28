@@ -28,7 +28,7 @@ pub use rustpush::passwords::PasswordManager;
 use uniffi::HandleAlloc;
 use rand::Rng;
 use uuid::Uuid;
-use rustpush::KeyCache;
+use rustpush::{state_files, KeyCache};
 use std::io::Seek;
 use async_recursion::async_recursion;
 use base64::prelude::*;
@@ -264,7 +264,7 @@ fn migrate(path: String) -> bool {
                                 ..Default::default()
                             }).expect("failed to import RSA");
                             *private = Value::String(handle);
-                            plist::to_file_xml(&hw_config_path, &item).expect("failed to save!");
+                            state_files::write_plist(&hw_config_path, &item).expect("failed to save!");
                         }
                     }
                 }
@@ -274,7 +274,7 @@ fn migrate(path: String) -> bool {
             if value.as_dictionary().is_some() {
                 let identity: IDSNGMIdentity = plist::from_value(&value).expect("NGM Identity parse");
                 *value = Value::Data(identity.save("openbubbles").expect("Failed to save"));
-                plist::to_file_xml(&hw_config_path, &item).expect("failed to save!");
+                state_files::write_plist(&hw_config_path, &item).expect("failed to save!");
             }
         }
     }
@@ -313,7 +313,7 @@ fn migrate(path: String) -> bool {
             }
         }
         if modified {
-            plist::to_file_xml(&id_path, &users).expect("failed to save!");
+            state_files::write_plist(&id_path, &users).expect("failed to save!");
         }
     }
 
@@ -375,7 +375,7 @@ fn migrate(path: String) -> bool {
                 if let Some(Value::Dictionary(dict)) = users.get_mut("items") {
                     dict.clear();
                 }
-                plist::to_file_xml(&cloudkit_path, &users).expect("failed to save!");
+                state_files::write_plist(&cloudkit_path, &users).expect("failed to save!");
             }
         }
     }
@@ -384,11 +384,11 @@ fn migrate(path: String) -> bool {
     if let Ok(mut account) = plist::from_file::<_, Dictionary>(&gsa_path) {
         if let Some(Value::Data(password)) = account.remove("password") {
             account.insert("encrypted_password".to_string(), Value::Data(GSAConfig::encrypt(&password).expect("Undo").into()));
-            plist::to_file_xml(&gsa_path, &account).expect("failed to save!");
+            state_files::write_plist(&gsa_path, &account).expect("failed to save!");
 
             let findmy = dir.join("findmy.plist");
             if let Ok(users) = plist::from_file::<_, FindMyState>(&findmy) {
-                std::fs::write(findmy, users.encode().expect("what")).unwrap();
+                state_files::write(findmy, users.encode().expect("what")).unwrap();
             }
         }
     }
@@ -455,7 +455,7 @@ pub fn save_users(users: &Vec<IDSUser>, path: String) {
     let dir = PathBuf::from_str(&path).unwrap();
     let id_path = dir.join("id.plist");
 
-    plist::to_file_xml(id_path, users).unwrap();
+    state_files::write_plist(id_path, users).unwrap();
 }
 
 pub async fn make_imclient(path: String, conn: &APSConnection, users: &Vec<IDSUser>, identity: &IDSNGMIdentity) -> Arc<IMClient> {
@@ -473,7 +473,7 @@ pub async fn make_imclient(path: String, conn: &APSConnection, users: &Vec<IDSUs
     Arc::new(IMClient::new(conn.clone(), users.clone(), identity.clone(),
     &[&MADRID_SERVICE, &MULTIPLEX_SERVICE, &FACETIME_SERVICE, &VIDEO_SERVICE], dir.join("id_cache.plist"), conn.os_config.clone(), Box::new(move |updated_keys| {
         println!("updated keys!!!");
-        std::fs::write(&id_path, plist_to_string(&updated_keys).unwrap()).unwrap();
+        state_files::write(&id_path, plist_to_string(&updated_keys).unwrap()).unwrap();
     })).await)
 }
 
@@ -577,17 +577,53 @@ pub struct SharedICloudServices {
     pub statuskit_client: Arc<StatusKitClient<DefaultAnisetteProvider>>,
 }
 
+/// Puts back account files lost to a crash or power cut (see [state_files]).
+fn repair_state_files(dir: &std::path::Path) {
+    let repaired = state_files::repair(dir);
+    if !repaired.iter().any(|name| name == "id_cache.plist") { return }
+
+    // The copy's message counters are behind what was really sent, and a device may ignore a message
+    // whose counter it has already seen, so move them past any that could have been used since.
+    let path = dir.join("id_cache.plist");
+    let Ok(mut cache) = plist::from_file::<_, Dictionary>(&path) else { return };
+    let Some(counters) = cache.get_mut("message_counter").and_then(|c| c.as_dictionary_mut()) else { return };
+    for (_, counter) in counters.iter_mut() {
+        if let Some(count) = counter.as_unsigned_integer() {
+            *counter = Value::from(count.saturating_add(1000).min(u32::MAX as u64));
+        }
+    }
+    if let Err(e) = state_files::write_plist(&path, &cache) {
+        warn!("Failed to move message counters forward: {e}");
+    }
+}
+
+/// Copies the account files aside now and then every hour, as the app can stay open for weeks.
+fn keep_state_backup(dir: PathBuf) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    let first = STARTED.set(()).is_ok();
+    tokio::spawn(async move {
+        loop {
+            let dir = dir.clone();
+            let _ = tokio::task::spawn_blocking(move || state_files::back_up(&dir)).await;
+            if !first { break }
+            tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+        }
+    });
+}
+
 impl SharedPushState {
     pub async fn restore(path: String) -> Option<(Self, APSWatcher)> {
         info!("restroing");
         let dir = PathBuf::from_str(&path).unwrap();
+        // before anything reads (or saves over) them
+        repair_state_files(&dir);
         let keystore = dir.join("keystore.plist");
 
         #[cfg(not(target_os = "android"))]
         init_keystore(SoftwareKeystore {
             state: plist::from_file(&keystore).unwrap_or_default(),
             update_state: Box::new(move |state| {
-                plist::to_file_xml(&keystore, state).unwrap();
+                state_files::write_plist(&keystore, state).unwrap();
             }),
             encryptor: SoftwareEncryptor(*b"desktopisinsecureyoushouldn'tber"),
         });
@@ -621,6 +657,9 @@ impl SharedPushState {
         
 
         let (cancel_poll, local_broadcast, watcher) = build_watcher(&conn, &client);
+
+        // the account just loaded, so what's on disk is good
+        keep_state_backup(dir.clone());
 
         Some((Self {
             os_config: config.clone(),
@@ -714,7 +753,7 @@ pub async fn make_shared_streams(path: String, conn: &APSConnection, anisette: &
     let state = plist::from_file(&stream_path).ok()?;
 
     let client = SharedStreamClient::new(state, Box::new(move |update| {
-        plist::to_file_xml(&stream_path, update).unwrap();
+        state_files::write_plist(&stream_path, update).unwrap();
     }), token.clone(), conn.clone(), anisette.clone(), config.config()).await;
 
 
@@ -751,7 +790,7 @@ pub async fn make_passwords(path: String, keychain: &Arc<KeychainClient<DefaultA
     let state: PasswordState = plist::from_file(&path).unwrap_or_default();
 
     PasswordManager::new(keychain.clone(), cloudkit.clone(), client.identity.clone(), conn.clone(), state, Box::new(move |item| {
-        plist::to_file_xml(&path, item).expect("Failed to serialize plist!");
+        state_files::write_plist(&path, item).expect("Failed to serialize plist!");
     }), Box::new(|manager, wifi| {
         if !wifi { return }
         tokio::spawn(async move {
@@ -774,7 +813,7 @@ pub async fn make_facetime(path: String, conn: &APSConnection, client: &Arc<IMCl
     let facetime_path = dir.join("facetime.plist");
     let state: FTState = plist::from_file(&facetime_path).unwrap_or_default();
     Arc::new(FTClient::new(state, Box::new(move |state| {
-        plist::to_file_xml(&facetime_path, state).expect("Failed to serialize plist!");
+        state_files::write_plist(&facetime_path, state).expect("Failed to serialize plist!");
     }), conn.clone(), client.identity.clone(), conn.os_config.clone()).await)
 }
 
@@ -784,7 +823,7 @@ pub async fn make_statuskit(path: String, provider: &Arc<TokenProvider<DefaultAn
     let path = dir.join("statuskit.plist");
     let state: StatusKitState = plist::from_file(&path).unwrap_or_default();
     StatusKitClient::new(state, Box::new(move |state| {
-        plist::to_file_xml(&path, state).unwrap();
+        state_files::write_plist(&path, state).unwrap();
     }), provider.clone(), conn.clone(), config.config(), client.identity.clone()).await
 }
 
@@ -805,7 +844,7 @@ pub fn make_keychain(path: String, cloudkit: &Arc<CloudKitClient<DefaultAnisette
         state: DebugRwLock::new(state),
         config: config.config(),
         update_state: Box::new(move |update| {
-            plist::to_file_xml(&cloudkit_path, update).unwrap();
+            state_files::write_plist(&cloudkit_path, update).unwrap();
         }),
         container: tokio::sync::Mutex::new(None),
         security_container: tokio::sync::Mutex::new(None),
@@ -826,7 +865,7 @@ pub async fn make_findmy(path: String, token_provider: &Arc<TokenProvider<Defaul
     Some(Arc::new(FindMyClient::new(conn.clone(), cloudkit.clone(), keychain.clone(), config.config(), Arc::new(FindMyStateManager {
         state: Mutex::new(state),
         update: Box::new(move |state| {
-            fs::write(&id_path, state).expect("Failed to serialize plist!");
+            state_files::write(&id_path, state).expect("Failed to serialize plist!");
         }),
     }), token_provider.clone(), anisette.clone(), client.identity.clone()).await.unwrap()))
 }
@@ -886,7 +925,8 @@ pub async fn register_ids(path: String, config: &JoinedOSConfig, aps: &APSConnec
         }
     }
     let id_path = dir.join("id.plist");
-    std::fs::write(&id_path, plist_to_string(&users).unwrap()).unwrap();
+    state_files::write(&id_path, plist_to_string(&users).unwrap()).unwrap();
+    keep_state_backup(dir);
 
     Ok((Some(users), None))
 }
@@ -898,7 +938,7 @@ pub async fn set_identity(state_path: String, config: &JoinedOSConfig, identity:
         os_config: config.clone(),
         identity: identity.save("openbubbles").expect("failed to save").into(),
     };
-    std::fs::write(&state_path, plist_to_string(&state).unwrap()).unwrap();
+    state_files::write(&state_path, plist_to_string(&state).unwrap()).unwrap();
 }
 
 pub async fn setup_push(config: &JoinedOSConfig, identity: &IDSNGMIdentity, state: Option<APSState>, state_path: String) -> (APSConnection, Option<PushError>) {
@@ -912,7 +952,7 @@ pub async fn setup_push(config: &JoinedOSConfig, identity: &IDSNGMIdentity, stat
             os_config: config.clone(),
             identity: saved_identity.clone().into(),
         };
-        std::fs::write(&state_path, plist_to_string(&state).unwrap()).unwrap();
+        state_files::write(&state_path, plist_to_string(&state).unwrap()).unwrap();
     }
 
     let mut to_refresh = conn.generated_signal.subscribe();
@@ -929,7 +969,7 @@ pub async fn setup_push(config: &JoinedOSConfig, identity: &IDSNGMIdentity, stat
                         os_config: config_ref.clone(),
                         identity: saved_identity.clone().into(),
                     };
-                    std::fs::write(&state_path, plist_to_string(&state).unwrap()).unwrap();
+                    state_files::write(&state_path, plist_to_string(&state).unwrap()).unwrap();
                 },
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,
@@ -2203,7 +2243,7 @@ impl GSAConfig {
     fn save(path: &std::path::Path, data: &PersistAccountData) -> Result<(), PushError> {
         let mut account: Dictionary = plist_roundtrip(data)?;
         account.remove("hashed_password");
-        plist::to_file_xml(path, &GSAConfig {
+        state_files::write_plist(path, &GSAConfig {
             username: data.username.clone(),
             encrypted_password: GSAConfig::encrypt(&data.hashed_password)?,
             postdata_done: data.postdata_done,
@@ -2275,7 +2315,7 @@ pub async fn do_login(path: String, account: &Arc<Mutex<AppleAccount<DefaultAnis
     GSAConfig::save(&conf_dir.join("gsa.plist"), persist)?;
 
     let path = conf_dir.join("statuskit.plist");
-    std::fs::write(&path, plist_to_string(&StatusKitState {
+    state_files::write(&path, plist_to_string(&StatusKitState {
         my_key: None,
         ..plist::from_file(&path).unwrap_or_default()
     }).unwrap()).unwrap();
@@ -2285,14 +2325,14 @@ pub async fn do_login(path: String, account: &Arc<Mutex<AppleAccount<DefaultAnis
 
     let id_path = conf_dir.join("findmy.plist");
     if !id_path.exists() {
-        std::fs::write(id_path, findmy.encode()?).unwrap();
+        state_files::write(id_path, findmy.encode()?).unwrap();
     }
 
     let shared_streams = SharedStreamsState::new(dsid.clone(), &mobileme);
     if let Some(shared_streams) = shared_streams {
         let id_path = conf_dir.join("sharedstreams.plist");
         if !id_path.exists() {
-            std::fs::write(id_path, plist_to_string(&shared_streams).unwrap()).unwrap(); 
+            state_files::write(id_path, plist_to_string(&shared_streams).unwrap()).unwrap(); 
         }
     } else {
         warn!("missing shared streams tokens!");
@@ -2302,7 +2342,7 @@ pub async fn do_login(path: String, account: &Arc<Mutex<AppleAccount<DefaultAnis
     if let Some(cloudkitstate) = cloudkitstate {
         let id_path = conf_dir.join("cloudkit.plist");
         if !id_path.exists() {
-            std::fs::write(id_path, plist_to_string(&cloudkitstate).unwrap()).unwrap();
+            state_files::write(id_path, plist_to_string(&cloudkitstate).unwrap()).unwrap();
         }
     } else {
         warn!("missing cloudkit tokens!");
@@ -2312,7 +2352,7 @@ pub async fn do_login(path: String, account: &Arc<Mutex<AppleAccount<DefaultAnis
     if let Some(keychain) = keychain {
         let id_path = conf_dir.join("keychain.plist");
         if !id_path.exists() {
-            std::fs::write(id_path, plist_to_string(&keychain).unwrap()).unwrap();
+            state_files::write(id_path, plist_to_string(&keychain).unwrap()).unwrap();
         }
     } else {
         warn!("missing keychain tokens!");
@@ -2806,7 +2846,7 @@ fn reset_user(path: &str) {
     let _ = std::fs::remove_file(dir.join("sharedstreams.plist"));
 
     let path = dir.join("statuskit.plist");
-    std::fs::write(&path, plist_to_string(&StatusKitState {
+    state_files::write(&path, plist_to_string(&StatusKitState {
         my_key: None,
         ..plist::from_file(&path).unwrap_or_default()
     }).unwrap()).unwrap();
@@ -2835,8 +2875,11 @@ pub async fn reset_state(cancel: &mpsc::Sender<()>, path: String, config: &Joine
     if let Ok(mut cache) = plist::from_file::<_, Dictionary>(dir.join("id_cache.plist")) {
         // keep replay counters which are nessesary if our identity doesn't change
         cache.get_mut("cache").expect("No cache?").as_dictionary_mut().unwrap().clear();
-        plist::to_file_xml(dir.join("id_cache.plist"), &cache)?;
+        state_files::write_plist(dir.join("id_cache.plist"), &cache)?;
     }
+
+    // signed out or registering again: the copies are of the account we just dropped
+    state_files::remove_backup(&dir);
 
     if reset_hw {
         let _ = std::fs::remove_file(dir.join("hw_info.plist"));
