@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/credential_detail_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/group_editor_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/password_editor_panel.dart';
+import 'package:bluebubbles/app/layouts/settings/pages/passwords/password_export.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/password_models.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/passwords/passwords_widgets.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
@@ -235,6 +236,17 @@ class _GroupCredentialsPanelState
       headerColor: headerColor,
       tileColor: tileColor,
       actions: [
+        if (PasswordExport.supported)
+          IconButton(
+            tooltip: "Export Passwords",
+            onPressed: () => PasswordExport.run(
+              context,
+              provider: widget.provider,
+              groupId: widget.groupId,
+              groupName: widget.groupName,
+            ),
+            icon: const Icon(CupertinoIcons.square_arrow_up),
+          ),
         IconButton(
           tooltip: widget.initialSummary.isOwner
               ? "Edit Group"

@@ -778,6 +778,9 @@ class BrowserPasswords {
     }
   }
 
+  /// Always asks, unlike passkeys, which remember the last check for a few minutes.
+  static Future<bool> confirmWithHello(String reason) => _helloPrompt(reason);
+
   static Future<bool> _verifyUser(String rpId, {required bool required}) async {
     final until = _authorizedUntil;
     if (until != null && DateTime.now().isBefore(until)) return true;
