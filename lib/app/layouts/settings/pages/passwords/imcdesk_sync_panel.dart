@@ -93,7 +93,8 @@ class _ImcDeskSyncPanelState extends OptimizedState<ImcDeskSyncPanel> {
             _text("Keeps your @${ImcDeskSync.domain} logins the same in iCloud Keychain and in IMCDesk. A password "
                 "changed in either place changes in the other, and the newer change wins if both changed. A login "
                 "deleted in IMCDesk is deleted here too, but removing one from your iPhone or OpenBubbles never "
-                "deletes it from IMCDesk. Personal logins never leave Keychain."),
+                "deletes it from IMCDesk. Logins in a shared group you turn on here are copied too; other personal logins "
+                "never leave Keychain."),
             _text("In IMCDesk, open Personal settings → Security → Connect OpenBubbles, copy the connection code "
                 "and paste it here."),
             Padding(
@@ -152,12 +153,29 @@ class _ImcDeskSyncPanelState extends OptimizedState<ImcDeskSyncPanel> {
             ),
           ],
         ),
+        if (ImcDeskSync.groups.isNotEmpty) ...[
+          SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Shared Groups"),
+          SettingsSection(
+            backgroundColor: tileColor,
+            children: [
+              _text("Every login in a group you turn on is copied to IMCDesk, whatever its user name is. IMCDesk super "
+                  "admins can see them there."),
+              for (final g in ImcDeskSync.groups.entries)
+                SettingsSwitch(
+                  backgroundColor: tileColor,
+                  title: g.value.isEmpty ? "(unknown group)" : g.value,
+                  initialVal: ImcDeskSync.syncedGroups.contains(g.key),
+                  onChanged: (on) => ImcDeskSync.setGroup(g.key, on),
+                ),
+            ],
+          ),
+        ],
         if (ImcDeskSync.heldDeletes.isNotEmpty) ...[
           SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Deletions Waiting"),
           SettingsSection(
             backgroundColor: tileColor,
             children: [
-              _text("These logins were deleted in IMCDesk. Because there are several at once, they weren't "
+              _text("These logins were deleted in IMCDesk. Because there are several, or some are shared with a group, they weren't "
                   "deleted from your devices yet:\n\n${ImcDeskSync.heldDeleteNames.join("\n")}"),
               SettingsTile(
                 backgroundColor: tileColor,

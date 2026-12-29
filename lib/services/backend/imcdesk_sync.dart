@@ -38,7 +38,8 @@ class ImcAccount {
 
 /// Two-way password sync with IMCDesk (Asset Management → Passwords), for logins whose user name ends in
 /// @imcequitygroup.com. A password change on either side is copied to the other; when both sides changed
-/// since the last sync, the newer change wins. Personal logins never leave Keychain.
+/// since the last sync, the newer change wins. Logins in an iCloud shared group switched on in Settings sync
+/// too, whatever their user name is. Other personal logins never leave Keychain.
 ///
 /// Deletions only go ONE way: a login deleted in IMCDesk is deleted here (kept in Recently Deleted), but a
 /// login removed from Keychain (iPhone, Apple account, OpenBubbles) is NEVER deleted from IMCDesk — IMCDesk
@@ -67,6 +68,10 @@ class ImcDeskSync {
   /// Deletions from IMCDesk held back for the user to confirm: "kc:<imc id>".
   static final RxList<String> heldDeletes = <String>[].obs;
   static final RxList<String> heldDeleteNames = <String>[].obs;
+
+  /// The Apple Account's shared groups (id -> name), and the ones that sync.
+  static final RxMap<String, String> groups = <String, String>{}.obs;
+  static final RxList<String> syncedGroups = <String>[].obs;
 
   static Map<String, dynamic> _state = {};
   static Timer? _timer;
@@ -121,6 +126,7 @@ class ImcDeskSync {
     _state = {};
     connected.value = false;
     server.value = "";
+    syncedGroups.clear();
     status.value = "";
     linkedCount.value = 0;
     heldDeletes.clear();
@@ -128,6 +134,32 @@ class ImcDeskSync {
     try {
       if (await _file.exists()) await _file.delete();
     } catch (_) {}
+  }
+
+  static Future<void> setGroup(String id, bool on) async {
+    final next = {...syncedGroups, if (on) id};
+    if (!on) next.remove(id);
+    syncedGroups.assignAll(next);
+    _state["groups"] = next.toList();
+    await _save();
+    if (on) unawaited(syncNow());
+  }
+
+  static Future<void> _readGroups(dynamic manager) async {
+    try {
+      final found = (await api.getGroups(passwords: manager)).$2;
+      groups.assignAll({for (final e in found.entries) e.key: e.value.displayName.trim()});
+      // the company's own group is on from the start; every other one is the user's choice
+      if (_state["groups"] == null && groups.isNotEmpty) {
+        _state["groups"] = [
+          for (final g in groups.entries)
+            if (g.value.toLowerCase().replaceAll(RegExp(r"[^a-z]"), "").startsWith("imcequitygroup")) g.key
+        ];
+      }
+    } catch (e) {
+      Logger.warn("Couldn't read the shared password groups", error: e);
+    }
+    syncedGroups.assignAll([for (final id in (_state["groups"] as List?) ?? const []) id.toString()]);
   }
 
   /// Applies (or cancels) the deletions held back by the last sync.
@@ -178,23 +210,33 @@ class ImcDeskSync {
     if (manager == null || !pushService.cachedInClique) return "Waiting for iCloud Keychain";
     final key = _state["key"] as String, host = _state["host"] as String;
 
+    await _readGroups(manager);
     final all = await api.getPasswords(passwords: manager);
+    bool syncs(String? group, api.PasswordRawEntry k) =>
+        k.acct.trim().isNotEmpty && k.data.isNotEmpty && (inScope(k.acct) || (group != null && syncedGroups.contains(group)));
+    // the shared group a login comes from, for a user name IMCDesk only accepts from one
+    String? groupOf(String id) => inScope(all[id]!.$2.acct) ? null : (groups[all[id]!.$1] ?? "Shared group");
     final keychain = {
       for (final e in all.entries)
-        if (inScope(e.value.$2.acct) && e.value.$2.srvr.isNotEmpty && e.value.$2.data.isNotEmpty) e.key: e.value.$2,
+        if (syncs(e.value.$1, e.value.$2) && e.value.$2.srvr.isNotEmpty) e.key: e.value.$2,
     };
+    // in a synced group, but with no website to match it by
+    final noSite = all.values.where((e) => syncs(e.$1, e.$2) && e.$2.srvr.isEmpty).length;
     final imcList = (await _get(host, key))["accounts"] as List;
-    final imc = {for (final a in imcList.map((m) => ImcAccount(m as Map))) if (inScope(a.username)) a.id: a};
+    final imc = {for (final a in imcList.map((m) => ImcAccount(m as Map))) a.id: a};
 
     final pairs = _pairs;
     var pushed = 0, pulled = 0, created = 0, deleted = 0;
 
     // 1. logins linked before: copy changes, or follow a deletion
     final deleteInKeychain = <String>[];
+    var sharedDelete = false;
     for (final imcId in pairs.keys.toList()) {
       final pair = pairs[imcId] as Map<String, dynamic>;
       final a = imc[imcId];
       var k = keychain[pair["kc"]];
+      // still in Keychain, just not in anything that syncs any more (its group was switched off): leave both alone
+      if (k == null && all.containsKey(pair["kc"])) continue;
       if (k == null && a != null) {
         // edited in a way that gave it a new id (moved to a shared group, say): link to it again
         final moved = _movedLogin(keychain, pairs, a.username, pair);
@@ -218,6 +260,7 @@ class ImcDeskSync {
         pairs.remove(imcId);
       } else if (a == null) {
         deleteInKeychain.add(imcId);
+        if (all[pair["kc"]]?.$1 != null) sharedDelete = true;
       } else if (pair["removedHere"] != true) {
         // removed from Keychain: IMCDesk keeps it (see the class comment)
         pair["removedHere"] = true;
@@ -226,12 +269,12 @@ class ImcDeskSync {
     }
 
     // deletions: never when a side came back empty (a failed read looks exactly like "everything deleted"),
-    // and more than a few at once wait for the user
+    // more than a few at once wait for the user, and so does any login in a shared group (everyone in it loses it)
     final deletes = deleteInKeychain.length;
     if (deletes > 0) {
       if (all.isEmpty || imcList.isEmpty) {
         // skip this run
-      } else if (deletes > 3 && !_approveHeld) {
+      } else if ((deletes > 3 || sharedDelete) && !_approveHeld) {
         heldDeletes.assignAll(deleteInKeychain.map((id) => "kc:$id"));
         heldDeleteNames.assignAll([for (final id in deleteInKeychain) "${(pairs[id] as Map)["name"] ?? id}"]);
       } else {
@@ -293,6 +336,7 @@ class ImcDeskSync {
         "url": "https://${BrowserPasswords.siteHostOf(k.srvr)}",
         "password": password,
         "changedAt": DateTime.fromMillisecondsSinceEpoch(k.mdat).toUtc().toIso8601String(),
+        if (groupOf(e.key) != null) "group": groupOf(e.key),
       });
       if (res["existed"] == true) {
         // IMCDesk already had it (its own duplicate check): link, and let the next sync settle the password
@@ -335,6 +379,7 @@ class ImcDeskSync {
     ];
     final tail = [
       if (heldDeletes.isNotEmpty) "${heldDeletes.length} deletions waiting for you",
+      if (noSite > 0) "$noSite logins in Keychain have no website, so they aren't copied",
       if (noWebsite > 0) "$noWebsite IMCDesk logins have no website, so they stay in IMCDesk only",
     ];
     return [changes.isEmpty ? "Up to date" : changes.join(", "), ...tail].join(". ");
